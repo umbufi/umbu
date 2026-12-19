@@ -1207,6 +1207,50 @@
           }
         }
       }
+    },
+    "/v1/tags/{tag}": {
+      "get": {
+        "summary": "The account that holds this Umbu tag",
+        "security": [{ "session": [] }],
+        "parameters": [{ "name": "tag", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "Tag and account" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/sends": {
+      "post": {
+        "summary": "Publish a payment the payer signed, to an Umbu tag",
+        "security": [{ "session": [] }],
+        "responses": {
+          "201": { "description": "Created" },
+          "200": { "description": "Already published" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/sends/{id}": {
+      "get": {
+        "summary": "A send, for its payer or its payee",
+        "security": [{ "session": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }],
+        "responses": {
+          "200": { "description": "Send" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/accounts/{account}/received": {
+      "get": {
+        "summary": "Sends this account received and that were confirmed",
+        "security": [{ "session": [] }],
+        "parameters": [{ "name": "account", "in": "path", "required": true, "schema": { "$ref": "#/components/schemas/Account" } }],
+        "responses": {
+          "200": { "description": "Received sends" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
     }
   },
   "components": {

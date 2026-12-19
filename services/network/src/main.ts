@@ -21,6 +21,7 @@ import { publicRoutes } from "./public.ts";
 import { receiptRoutes, type ReceiptSigner } from "./receipts.ts";
 import { type Relayer, relayRoutes } from "./relay.ts";
 import { requestRoutes } from "./requests.ts";
+import { sendRoutes } from "./sends.ts";
 import { tagRoutes } from "./tags.ts";
 import { usageRoutes } from "./usage.ts";
 
@@ -74,6 +75,7 @@ const app = createApp({
   routes: (parts) => [
     ...accountRoutes(parts, chain, { bootnode: process.env.BOOTNODE_URL, receiptSigner: receiptSigner?.address }),
     ...requestRoutes(parts, prices),
+    ...sendRoutes(parts),
     ...tagRoutes(parts),
     ...receiptRoutes(parts, receiptSigner),
     ...usageRoutes(parts),

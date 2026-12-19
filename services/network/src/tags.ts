@@ -22,7 +22,7 @@ export function tagRoutes({ db, now }: AppParts): Route[] {
   const find = async (id: string) => {
     if (!ID.test(id)) throw new HttpError(404, "NotFound", "no such request");
     const [row] = await db.query<RequestRow>("SELECT * FROM requests WHERE id = $1", [id]);
-    if (!row) throw new HttpError(404, "NotFound", "no such request");
+    if (!row || row.kind === "send") throw new HttpError(404, "NotFound", "no such request");
     return row;
   };
   const tagOf = async (account: string) => (await db.query<{ tag: string }>("SELECT tag FROM tags WHERE account = $1", [account]))[0]?.tag ?? null;

@@ -97,7 +97,7 @@ export function publicRoutes({ db, deployment, now }: AppParts, options: { appUr
       auth: false,
       handle: async (ctx) => {
         const [row] = /^[0-9a-f]{64}$/.test(ctx.params.id) ? await db.query<any>("SELECT * FROM requests WHERE id = $1", [ctx.params.id]) : [];
-        if (!row) return { status: 404, html: page("Request not found", `<div class="card"><p class="amount">Not found</p><p>This payment request does not exist.</p></div>`) };
+        if (!row || row.kind === "send") return { status: 404, html: page("Request not found", `<div class="card"><p class="amount">Not found</p><p>This payment request does not exist.</p></div>`) };
         const { request } = row.signed;
         const status = statusOf(row, now());
         const open = status === "open";

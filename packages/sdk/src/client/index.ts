@@ -25,6 +25,7 @@ import {
 } from "../receipts/index.ts";
 import type { Statement } from "../revenue/index.ts";
 import { proveSession } from "../session.ts";
+import { newSend, type PaymentSend, SendError, signSend, verifySend } from "../sends.ts";
 import { checkSentRequests, parseTag, type SentRequest, type SentRequestView } from "../tags.ts";
 import { type Announced, checkService, type NetworkDeployment, TESTNET } from "./deployment.ts";
 import { UmbuError } from "./errors.ts";
@@ -306,6 +307,57 @@ export class Umbu {
     release: async (): Promise<void> => {
       await this.call("POST", `/v1/accounts/${this.address}/tag/release`, {});
     },
+    /** The account that holds this tag, so a payer can send to it. UnknownTag when nobody has it. */
+    lookup: async (tag: string): Promise<{ tag: string; account: string }> => {
+      const parsed = parseTag(tag);
+      if (!parsed) throw new UmbuError("BadTag", "a tag is 3 to 20 lowercase letters, digits or _, starting with a letter");
+      return this.call("GET", `/v1/tags/${parsed}`);
+    },
+  };
+
+  readonly sends = {
+    /** Signs and publishes a payment to an Umbu tag. Then `pay(id)` as for a request. */
+    create: async (input: { to: string; amount: string; reference: string }) => {
+      const payee = await this.tag.lookup(input.to);
+      if (payee.account === this.address) throw new UmbuError("OwnRequest", "an account cannot pay itself");
+      const send = newSend({
+        member: this.options.member,
+        payer: this.address,
+        payee,
+        amount: input.amount,
+        reference: input.reference,
+        settlement: this.settlement,
+      });
+      const signed = await signSend(send, (message) => this.options.wallet.signMessage(message));
+      const published = await this.call<{ id: string }>("POST", "/v1/sends", signed);
+      return { id: published.id, signed, payee };
+    },
+
+    /** Opens a send this account started or received, and checks the payer's signature. */
+    open: async (id: string) => {
+      const view = await this.call<{ id: string; status: string; send: unknown; paidAt: string | null; transaction: string | null }>("GET", `/v1/sends/${id}`);
+      let checked: string;
+      let send: PaymentSend;
+      try {
+        ({ id: checked, send } = verifySend(view.send, this.settlement));
+      } catch (error) {
+        if (error instanceof SendError) throw new UmbuError(error.code, error.message);
+        throw error;
+      }
+      if (checked !== id) throw new UmbuError("WrongRequest", "the service sent another send");
+      if (send.payer !== this.address && send.payee.account !== this.address) throw new UmbuError("NotAParty", "only the payer and the payee see this send");
+      const payee = await capabilities(this.options.service, send.payee.account, { rpc: this.server, registry: this.registry });
+      if (payee.state !== "admitted") throw new UmbuError("PayeeNotReady", "the payee cannot receive private payments");
+      if (view.status === "paid") this.journal.removeItem(journalKey(this.address, id));
+      return { id, status: view.status, send: send as PaymentSend, paidAt: view.paidAt, transaction: view.transaction };
+    },
+
+    /** Sends this account received and that the auditor confirmed, newest first. */
+    received: async (): Promise<{ id: string; amount: string; reference: string; from: string | null; paidAt: string | null; transaction: string | null }[]> =>
+      (await this.call<{ sends: { id: string; amount: string; reference: string; from: string | null; paidAt: string | null; transaction: string | null }[] }>(
+        "GET",
+        `/v1/accounts/${this.address}/received`,
+      )).sends,
   };
 
   readonly requests = {
@@ -370,7 +422,7 @@ export class Umbu {
   async confirm(id: string, seconds = 180): Promise<boolean> {
     let retries = 0;
     for (const until = Date.now() + seconds * 1000; Date.now() <= until; await new Promise((resolve) => setTimeout(resolve, 3000))) {
-      const { status } = await this.raw<{ status: string }>("GET", `/v1/requests/${id}`);
+      const { status } = await this.payableStatus(id);
       if (status === "paid") {
         this.journal.removeItem(journalKey(this.address, id));
         return true;
@@ -483,8 +535,8 @@ export class Umbu {
    * price moves until the payment is sent.
    */
   async estimate(id: string): Promise<{ amount: bigint; fee: bigint; topUp: bigint }> {
-    const opened = await this.requests.open(id);
-    const amount = toUnits(opened.request.amount);
+    const opened = await this.payable(id);
+    const amount = toUnits(opened.amount);
     const price = await vaultPrice(this.server, Networks.TESTNET, this.settlement.asset);
     const shares = sharesFor(amount, price.supply, price.funds);
     const pool = await this.pool();
@@ -554,6 +606,28 @@ export class Umbu {
 
   private get journal(): Journal {
     return this.options.journal ?? (typeof localStorage === "undefined" ? fallbackJournal : localStorage);
+  }
+
+  /** A request or a send this account can pay: amount, payee and status. */
+  private async payable(id: string): Promise<{ status: string; amount: string; payee: string }> {
+    try {
+      const opened = await this.requests.open(id);
+      return { status: opened.status, amount: opened.request.amount, payee: opened.request.payee.account };
+    } catch (error) {
+      if (!(error instanceof UmbuError && error.code === "NotFound")) throw error;
+    }
+    const opened = await this.sends.open(id);
+    if (opened.send.payer !== this.address) throw new UmbuError("NotYourSend", "only the account that started this send can pay it");
+    return { status: opened.status, amount: opened.send.amount, payee: opened.send.payee.account };
+  }
+
+  private async payableStatus(id: string): Promise<{ status: string }> {
+    try {
+      return await this.raw<{ status: string }>("GET", `/v1/requests/${id}`);
+    } catch (error) {
+      if (!(error instanceof UmbuError && error.code === "NotFound")) throw error;
+    }
+    return this.call<{ status: string }>("GET", `/v1/sends/${id}`);
   }
 
   /** Whether a payment of this request left from here and is not confirmed yet: the next `pay` finishes it without paying again. */
@@ -632,19 +706,19 @@ export class Umbu {
   }
 
   private async payOnce(id: string): Promise<{ transaction: string; topUp: bigint; quote: Quote }> {
-    const opened = await this.requests.open(id);
+    const opened = await this.payable(id);
     if (opened.status !== "open" && opened.status !== "paying") throw new UmbuError("NotPayable", `the request is ${opened.status}`);
     const resumed = await this.resume(id);
     if (resumed) return resumed;
     this.stage("Checking the request");
     const asMember = { member: this.options.member };
     let { quote } = await this.call<{ quote: Quote }>("POST", `/v1/requests/${id}/quote`, asMember);
-    await this.checkQuote(quote, opened.request.amount);
+    await this.checkQuote(quote, opened.amount);
     const topUp = await this.topUp(BigInt(quote.shares));
     // A fresh quote right before paying: it lasts two minutes.
     if (topUp > 0n || Date.parse(quote.expiresAt) < Date.now() + 60_000) {
       ({ quote } = await this.call<{ quote: Quote }>("POST", `/v1/requests/${id}/quote`, asMember));
-      await this.checkQuote(quote, opened.request.amount);
+      await this.checkQuote(quote, opened.amount);
     }
 
     this.stage("Paying");
@@ -666,7 +740,7 @@ export class Umbu {
       );
       const pool = await session.pool({ poolContract: this.settlement.pool });
       pending.expected = await pool.estimate(BigInt(quote.shares)).then((estimate) => estimate.txCount, () => null);
-      const result = await pool.transfer(opened.request.payee.account, BigInt(quote.shares));
+      const result = await pool.transfer(opened.payee, BigInt(quote.shares));
       const transaction = result.hashes.at(-1);
       // What was written down stays: the next try looks it up before paying again.
       if (result.status !== "ok" || !transaction) throw new UmbuError("PaymentFailed", result.message ?? `the transfer ended ${result.status}`);

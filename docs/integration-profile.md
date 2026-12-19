@@ -226,6 +226,20 @@ contact as such, and MUST NOT pay without the payer's approval.
 `POST /v1/requests/{id}/decline` takes a request off the list; with
 `{ "block": true }`, that payee's later requests do not show either.
 
+**UMBU-40.** An admitted account MAY look up a tag (`GET /v1/tags/{tag}`) and
+MUST get `{ tag, account }` or `UnknownTag`. The answer carries no name.
+
+**UMBU-41.** The payer MAY pay a tag with no request from the payee
+(`POST /v1/sends`). The payer signs a `payment-send`; the service checks the
+tag still belongs to that account, that both are admitted, and that the payer
+is not paying itself. Only that payer can quote and pay it
+(`POST /v1/requests/{id}/quote` and `/payment`). `GET /v1/requests/{id}` and
+`/r/{id}` answer `NotFound` for a send. A send stays payable for one hour.
+
+**UMBU-42.** `GET /v1/sends/{id}` is only for the payer and the payee.
+`GET /v1/accounts/{account}/received` lists that account's confirmed sends.
+The receipt of a paid send names the payee as `@tag`.
+
 ## Quotes
 
 **UMBU-17.** `POST /v1/requests/{id}/quote` with `{ member }` reserves the
@@ -444,6 +458,9 @@ Each rule and where it is checked. Paths are relative to the repository root.
 | UMBU-37 | `services/network/test/tags.test.ts`: "takes a tag with or without the @, in lowercase, once in the network", "refuses …" (each case), "needs an active account, and acts only for the session's own", "frees the old tag on a change and on release, for another account to take"; `packages/sdk/test/tags.test.ts`: "reads … as …", "refuses …" |
 | UMBU-38 | `services/network/test/tags.test.ts`: "puts it in the payer's list as a new contact, and the payee learns nothing about the payer", "refuses another account's request, an unknown tag, the payee's own and a blocked payee", "refuses a request that is no longer open", "stops a payee after 100 sent in a day" |
 | UMBU-39 | `services/network/test/tags.test.ts`: "keeps only what the payer can still pay, and marks a payee it paid before as known", "drops a declined request, and with a block every later one from that payee"; `packages/sdk/test/tags.test.ts`: "keeps a request its payee signed, under the id of what was signed" |
+| UMBU-40 | `services/network/test/sends.test.ts`: "looks the tag up, takes the payer's send, and only that payer can quote it", "refuses an unknown tag, paying yourself, and a send the payer did not sign" |
+| UMBU-41 | `services/network/test/sends.test.ts`: "looks the tag up, takes the payer's send, and only that payer can quote it"; `packages/sdk/test/sends.test.ts`: "signs a text no payment request can be, and the payer's signature checks", "refuses a send signed by another account, another tag shape and an expired one" |
+| UMBU-42 | `services/network/test/sends.test.ts`: "looks the tag up, takes the payer's send, and only that payer can quote it" |
 
 The full A→B→C cycle across both member apps is `scripts/testnet/abc.ts`; its
 recorded runs are in [`evidence/`](../evidence/).

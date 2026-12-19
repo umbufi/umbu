@@ -35,6 +35,7 @@ export interface RequestRow {
   sent_to: string | null;
   sent_at: Date | null;
   declined_at: Date | null;
+  kind: "request" | "send";
 }
 
 export type RequestStatus = "open" | "paying" | "paid" | "cancelled" | "expired";
@@ -72,6 +73,12 @@ export async function reopen(db: Db, id: string, transaction: string): Promise<b
 
 export function requestRoutes({ db, deployment, now }: AppParts, prices: Prices): Route[] {
   const find = async (id: string) => {
+    if (!ID.test(id)) throw new HttpError(404, "NotFound", "no such request");
+    const [row] = await db.query<RequestRow>("SELECT * FROM requests WHERE id = $1", [id]);
+    if (!row || row.kind === "send") throw new HttpError(404, "NotFound", "no such request");
+    return row;
+  };
+  const findPayable = async (id: string) => {
     if (!ID.test(id)) throw new HttpError(404, "NotFound", "no such request");
     const [row] = await db.query<RequestRow>("SELECT * FROM requests WHERE id = $1", [id]);
     if (!row) throw new HttpError(404, "NotFound", "no such request");
@@ -139,8 +146,9 @@ export function requestRoutes({ db, deployment, now }: AppParts, prices: Prices)
     path: "/v1/requests/{id}/quote",
     auth: true,
     handle: async (ctx) => {
-      const row = await find(ctx.params.id);
+      const row = await findPayable(ctx.params.id);
       if (row.payee === ctx.account) throw new HttpError(409, "OwnRequest", "a request cannot be paid by its payee");
+      if (row.kind === "send" && row.payer !== ctx.account) throw new HttpError(403, "NotYourSend", "only the account that started this send can pay it");
       // The member whose app pays, for the revenue split. Optional; an unknown one is refused.
       const { member = null } = ((await ctx.body().catch(() => ({}))) ?? {}) as { member?: unknown };
       if (member !== null && !knownMember(member)) throw new HttpError(400, "UnknownMember", "member is not a member of this network");
@@ -166,7 +174,7 @@ export function requestRoutes({ db, deployment, now }: AppParts, prices: Prices)
            AND (status = 'open' OR (status = 'paying' AND (payer = $2 OR reserved_until <= $5))) RETURNING id`,
         [row.id, ctx.account, reservedUntil, JSON.stringify(offer), at, member],
       );
-      if (!reserved.length) throw refusal(await find(row.id), ctx);
+      if (!reserved.length) throw refusal(await findPayable(row.id), ctx);
       return { body: { id: row.id, status: "paying", reservedUntil: reservedUntil.toISOString(), quote: offer } };
     },
   };
@@ -176,7 +184,7 @@ export function requestRoutes({ db, deployment, now }: AppParts, prices: Prices)
     path: "/v1/requests/{id}/payment",
     auth: true,
     handle: async (ctx) => {
-      const row = await find(ctx.params.id);
+      const row = await findPayable(ctx.params.id);
       const { transaction } = (await ctx.body()) as { transaction?: unknown };
       if (typeof transaction !== "string" || !TX.test(transaction)) throw new HttpError(400, "BadTransaction", "transaction is a 64-digit hex hash");
       if (row.payer === ctx.account && row.payment_tx === transaction) return { body: { id: row.id, status: statusOf(row, now()), transaction } };

@@ -74,6 +74,13 @@ const waiting = await pay.requests.inbox(); // each one checked against its paye
 // await pay.requests.decline(waiting[0].id, { block: true });
 ```
 
+A company can also pay another by its tag, with no request first:
+
+```ts
+const { id } = await pay.sends.create({ to: "@northwind", amount: "100", reference: "INV-77" });
+await pay.pay(id);
+```
+
 Payments come from the private balance. Money the account holds outside it
 (test USDC, or vault shares left by a move that stopped halfway) goes in with
 `add`, ideally well before paying: an amount that enters and leaves at once is

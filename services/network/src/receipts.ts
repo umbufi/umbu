@@ -4,6 +4,7 @@
 // with the key in /.well-known/umbu.json.
 import { type NetworkReceipt, RECEIPT_TYPE, signReceipt } from "../../../packages/sdk/src/receipts/index.ts";
 import { PROFILE, type SignedRequest } from "../../../packages/sdk/src/requests/index.ts";
+import type { SignedSend } from "../../../packages/sdk/src/sends.ts";
 import type { MessageSigner } from "../../../packages/sdk/src/signing.ts";
 import type { AppParts } from "./app.ts";
 import { HttpError, type Route } from "./http.ts";
@@ -17,7 +18,8 @@ interface PaidRow {
   id: string;
   payee: string;
   payer: string | null;
-  signed: SignedRequest;
+  signed: SignedRequest | SignedSend;
+  kind: "request" | "send";
   status: string;
   quote: { shares?: string } | null;
   payment_tx: string | null;
@@ -35,7 +37,7 @@ export function receiptRoutes({ db, deployment }: AppParts, signer: ReceiptSigne
     handle: async (ctx) => {
       if (!/^[0-9a-f]{64}$/.test(ctx.params.id)) throw new HttpError(404, "NotFound", "no such request");
       const [row] = await db.query<PaidRow>(
-        `SELECT r.id, r.payee, r.payer, r.signed, r.status, r.quote, r.payment_tx, r.paid_at, a.commitment
+        `SELECT r.id, r.payee, r.payer, r.signed, r.kind, r.status, r.quote, r.payment_tx, r.paid_at, a.commitment
          FROM requests r LEFT JOIN audits a ON a.request_id = r.id AND a.transaction = r.payment_tx AND a.verdict = 'paid'
          WHERE r.id = $1`,
         [ctx.params.id],
@@ -44,19 +46,20 @@ export function receiptRoutes({ db, deployment }: AppParts, signer: ReceiptSigne
       if (ctx.account !== row.payee && ctx.account !== row.payer) throw new HttpError(403, "NotAParty", "only the payee and the payer get the receipt");
       if (row.status !== "paid" || !row.payment_tx || !row.paid_at || !row.commitment || !row.quote?.shares) throw new HttpError(409, "NotPaid", "the request is not paid yet");
       if (!signer) throw new HttpError(503, "NoReceiptKey", "this network does not sign receipts right now");
-      const request = row.signed.request;
+      const send = row.kind === "send" ? (row.signed as SignedSend).send : null;
+      const request = row.kind === "send" ? null : (row.signed as SignedRequest).request;
       const body: NetworkReceipt = {
         profile: PROFILE,
         type: RECEIPT_TYPE,
         network: deployment.settlement.network,
         request: row.id,
-        member: request.member,
+        member: send?.member ?? request!.member,
         payee: row.payee,
-        payeeName: request.payee.name,
-        amount: request.amount,
-        currency: request.currency,
-        reference: request.reference,
-        pool: request.settlement.pool,
+        payeeName: send ? `@${send.payee.tag}` : request!.payee.name,
+        amount: send?.amount ?? request!.amount,
+        currency: send?.currency ?? request!.currency,
+        reference: send?.reference ?? request!.reference,
+        pool: send?.settlement.pool ?? request!.settlement.pool,
         transaction: row.payment_tx,
         // The auditor keeps it as 64 hex digits; the receipt writes it as SPP does.
         commitment: `0x${row.commitment.replace(/^0x/, "")}`,
