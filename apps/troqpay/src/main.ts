@@ -38,11 +38,11 @@ const WORDS: Record<string, string> = {
   "Preparing your account": "Preparing your account",
   "Admitting your account": "Checking your business",
   "Ready to receive": "Ready",
-  "Checking the request": "Checking the request",
-  "Adding to your balance": "Moving money to your private balance",
-  Paying: "Sending the payment",
+  "Checking the request": "Checking…",
+  "Adding to your balance": "Adding…",
+  Paying: "Sending…",
   Paid: "Payment sent",
-  "Checking the payment already sent": "Checking the payment you started",
+  "Checking the payment already sent": "Checking the payment…",
 };
 const STATUS: Record<string, [string, string]> = {
   open: ["Waiting for payment", ""],
@@ -205,7 +205,7 @@ function listenForRestore() {
 function renderCreate() {
   app.innerHTML = `
     <h1>Pay and get paid by companies abroad</h1>
-    <p class="muted">Open your business account. What you send and receive stays private.</p>
+    <p class="muted">Open your business account.</p>
     <form id="create" class="section" style="margin-top: 24px">
       <label class="field">Business name<input name="name" required maxlength="100" autocomplete="organization" data-testid="name"></label>
       <label class="field">Country<select name="country" data-testid="country">${COUNTRIES.map(([code, name]) => `<option value="${code}">${html(name)}</option>`).join("")}</select></label>
@@ -267,7 +267,7 @@ const sentRow = (item: SentRequest) => `<li data-testid="sent-request">
     </div>
     <div class="item-actions"><a class="pill small" href="#/pay/${item.id}" data-testid="review">Review</a></div>
   </li>`;
-const nothingToPay = `<li class="empty"><p class="muted">Nothing to pay. Charges sent to your Umbu tag show here.</p></li>`;
+const nothingToPay = `<li class="empty"><p class="muted">Nothing to pay.</p></li>`;
 
 /** A payment made from here. */
 const paymentRow = (item: NonNullable<Saved["payments"]>[number]) => `<li>
@@ -285,7 +285,7 @@ async function renderHome() {
       <li id="add-task" data-testid="add-task" hidden>
         <div class="item-row">
           <span class="item-icon">${icon("shield")}</span>
-          <span><span class="item-title">Add your balance to Umbu</span><span class="item-meta" id="add-meta">It stays private and invested until you pay.</span></span>
+          <span><span class="item-title">Add your balance to Umbu</span><span class="item-meta" id="add-meta"></span></span>
           <span></span>
         </div>
         <div class="item-actions"><a class="pill small" href="#/add" data-testid="add-start">Add</a></div>
@@ -324,11 +324,11 @@ async function renderHome() {
     setText("[data-testid=balance]", `${usdc(kept + cash)} USDC`);
     if (fresh) document.querySelector("[data-testid=balance]")?.removeAttribute("aria-busy");
     const note = document.querySelector("[data-testid=private]");
-    if (note) note.innerHTML = kept > 0n ? `${icon("shield")}<span>${html(usdc(kept))} USDC in your private balance</span>` : "";
+    if (note) note.innerHTML = kept > 0n ? `${icon("shield")}<span>${html(usdc(kept))} USDC in Umbu</span>` : "";
     // Money outside the private balance waits on top, with a way in.
     const task = document.getElementById("add-task");
     if (task) task.hidden = cash < MIN_ADD;
-    setText("#add-meta", `${usdc(cash)} USDC. It stays private and invested until you pay.`);
+    setText("#add-meta", `${usdc(cash)} USDC`);
     showTasks();
   };
   const seen = lastBalance(saved);
@@ -364,7 +364,7 @@ async function renderHome() {
   const rows = [...requests, ...(now.payments ?? []).map((item) => ({ at: item.at, row: paymentRow(item) }))].sort((a, b) => b.at - a.at);
   links.innerHTML = rows.length
     ? rows.map((item) => item.row).join("")
-    : `<li class="empty"><p class="muted">No activity yet. Charges you create and payments you make show here.</p></li>`;
+    : `<li class="empty"><p class="muted">No activity yet.</p></li>`;
   copyButtons(links);
   links.querySelectorAll<HTMLButtonElement>("[data-receipt]").forEach((button) =>
     button.addEventListener("click", async () => {
@@ -373,7 +373,7 @@ async function renderHome() {
       try {
         const { link } = await pay.receipts.share(button.dataset.receipt!, `${location.origin}/`);
         const box = button.parentElement!;
-        box.innerHTML = `<p class="muted small">Anyone with this link can check the payment. It shows only this payment.</p>
+        box.innerHTML = `<p class="muted small">Anyone with this link can check this payment.</p>
           <div class="link" style="margin-top: 6px"><input readonly value="${html(link)}" aria-label="Proof of payment link" data-testid="receipt-link"><button type="button" class="pill small" data-copy="${html(link)}">${icon("copy")}Copy</button></div>`;
         copyButtons(box);
       } catch (error) {
@@ -450,7 +450,7 @@ function showCharge(request: Saved["requests"][number], problem: string) {
       <span class="success-icon ${sent ? "" : "ready"}">${icon(sent ? "check" : "link")}</span>
       <p class="label" data-testid="charge-result">${sent ? "Charge sent" : "Link ready"}</p>
       <p class="balance">${html(trim(request.amount))} USDC</p>
-      <p class="muted">${sent ? `To @${html(request.sentTo!)}. They approve it in their own app.` : "Send it to whoever pays. They pay with Umbu, from the app they already use."}</p>
+      <p class="muted">${sent ? `To @${html(request.sentTo!)}` : "Send it to whoever pays."}</p>
     </section>
     ${problem ? `<p class="notice">${icon("alert")}<span>${html(problem)}</span></p>` : ""}
     ${sent ? `<details class="share"><summary>Share a link instead</summary>${link}</details>` : `<div class="section">${link}</div>`}
@@ -464,7 +464,6 @@ async function renderAdd() {
   app.innerHTML = `
     <a class="back" href="#/">${icon("back")}Home</a>
     <h1>Add to Umbu</h1>
-    <p class="muted subtitle">You pay with Umbu from your private balance. Money there stays private and invested, and money added before you pay is harder to link to the payment.</p>
     <form id="add" class="section form">
       <label class="field">Amount (USDC)<input name="amount" required inputmode="decimal" pattern="[0-9]+([.][0-9]{1,7})?" placeholder="0.00" data-testid="add-amount"><span class="hint" id="add-hint">Checking your balance…</span></label>
       <button class="btn" data-testid="add-confirm" disabled>Add to Umbu</button>
@@ -478,7 +477,7 @@ async function renderAdd() {
     const { cash } = await pay.balance();
     const all = (Number(cash) / 1e7).toFixed(2);
     input.value = all;
-    setText("#add-hint", `${usdc(cash)} USDC is outside your private balance.`);
+    setText("#add-hint", `${usdc(cash)} USDC available`);
     button.disabled = cash < MIN_ADD;
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -497,7 +496,6 @@ async function renderAdd() {
             <span class="success-icon">${icon("shield")}</span>
             <p class="label" data-testid="added">Added to Umbu</p>
             <p class="balance">${html(usdc(added))} USDC</p>
-            <p class="muted">It is in your private balance now. Payments you make with Umbu come from it.</p>
           </section>
           <a class="btn" href="#/" data-testid="done">Done</a>`;
       } catch (error) {
@@ -554,7 +552,7 @@ async function renderAccount() {
   document.getElementById("recovery")!.addEventListener("click", saveRecovery);
   const pay = await connect(saved);
   const tagBox = document.getElementById("tag-box")!;
-  const why = "Give it to whoever charges you: their charges come to this app for your approval. It never shows your name or account.";
+  const why = "Charges sent to it come here for your approval.";
   const drawTag = (tag: string | null) => {
     if (!document.body.contains(tagBox)) return;
     if (tag) {
@@ -677,7 +675,7 @@ async function renderPay(id: string) {
       follow(pay, stage);
       try {
         const paid = await pay.pay(id);
-        stage.textContent = "Payment sent. Confirming…";
+        stage.textContent = "Confirming…";
         const done = await pay.confirm(id);
         const kept = load()!;
         const made = { id, amount: request.amount, payee: request.payee.name, reference: request.reference, at: Date.now(), confirmed: done };
@@ -685,7 +683,7 @@ async function renderPay(id: string) {
         app.innerHTML = `
           <section class="success">
             <span class="success-icon">${icon(done ? "check" : "shield")}</span>
-            <p class="label" data-testid="paid">${done ? "Paid" : "Payment sent. The confirmation is on its way."}</p>
+            <p class="label" data-testid="paid">${done ? "Paid" : "Payment sent"}</p>
             <p class="balance">${html(amount)} USDC</p>
             <p class="muted">To ${name} · ${html(request.reference)}</p>
           </section>
@@ -712,7 +710,7 @@ async function renderVerify(bundle: ReceiptBundle) {
     const check = await Umbu.verifyReceipt({ service: SERVICE, spp, circuitsBaseUrl: `${location.origin}/spp/dist/circuits/` }, bundle);
     const { receipt, selective } = check;
     if (!receipt) {
-      app.innerHTML = `<h1>Proof of payment</h1><div class="verdict bad">${icon("cross")}<span data-testid="verify-result">This proof is not valid</span></div><p class="muted">It was changed or was not issued by the network.</p>`;
+      app.innerHTML = `<h1>Proof of payment</h1><div class="verdict bad">${icon("cross")}<span data-testid="verify-result">This proof is not valid</span></div>`;
       return;
     }
     const proved = !!selective && selective.proof && selective.context && selective.root && selective.mismatches.length === 0;
@@ -725,7 +723,7 @@ async function renderVerify(bundle: ReceiptBundle) {
         <div><dt>Paid to</dt><dd data-testid="verify-payee">${html(receipt.payeeName)}</dd></div>
         <div><dt>Reference</dt><dd>${html(receipt.reference)}</dd></div>
         <div><dt>Date</dt><dd>${html(when(receipt.paidAt))}</dd></div>
-        <div><dt>Confirmed by the network</dt><dd data-testid="verify-network">Yes</dd></div>
+        <div><dt>Confirmed by Umbu</dt><dd data-testid="verify-network">Yes</dd></div>
         <div><dt>Confirmed by the receiver</dt><dd data-testid="verify-selective">${proved ? "Yes" : failed ? "No" : "Not available"}</dd></div>
       </dl>
       <details><summary>Verification details</summary><p>Request ${html(receipt.request)}</p><p>Transaction ${html(receipt.transaction)}</p></details>`;
