@@ -108,6 +108,9 @@ label.file { color: var(--action); font-weight: 600; text-decoration: underline;
 .summary > div { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--border); font-size: 15px; }
 .summary dt { color: var(--muted); }
 .summary dd { margin: 0; text-align: right; font-weight: 500; }
+.summary > div.tx { flex-direction: column; align-items: stretch; gap: 6px; }
+.summary > div.tx dd { text-align: left; }
+a.tx { color: var(--action); word-break: break-all; font-weight: 500; }
 .progress { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 16px; border-radius: var(--radius); background: var(--ice); }
 .progress[hidden] { display: none; }
 .stage { margin: 0; font-size: 15px; font-weight: 600; }

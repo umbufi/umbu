@@ -74,6 +74,14 @@ const icon = (name: keyof typeof ICONS, extra = "") =>
 
 const app = document.getElementById("app")!;
 const html = (text: string) => text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const TX = /^[0-9a-f]{64}$/;
+/** The hash, as a Stellar testnet explorer link when it is a transaction hash. */
+const explorerTx = (hash: string, testid?: string) => {
+  const id = testid ? ` data-testid="${testid}"` : "";
+  return TX.test(hash)
+    ? `<a class="tx"${id} href="https://stellar.expert/explorer/testnet/tx/${html(hash)}" target="_blank" rel="noopener noreferrer">${html(hash)}</a>`
+    : `<span${id}>${html(hash)}</span>`;
+};
 const load = (): Saved | null => JSON.parse(localStorage.getItem(STORE) ?? "null");
 const save = (saved: Saved) => localStorage.setItem(STORE, JSON.stringify(saved));
 const usdc = (units: bigint) => (Number(units) / 1e7).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -361,7 +369,19 @@ async function renderHome() {
   const links = document.getElementById("links")!;
   const now = load()!;
   const requests = await Promise.all(now.requests.map(async (item) => ({ at: item.at ?? 0, row: requestRow(item, await status(item.id)) })));
-  const rows = [...requests, ...(now.payments ?? []).map((item) => ({ at: item.at, row: paymentRow(item) }))].sort((a, b) => b.at - a.at);
+  const received = await pay.sends.received().catch(() => []);
+  const incoming = received.map((item) => ({
+    at: item.paidAt ? Date.parse(item.paidAt) : 0,
+    row: `<li>
+    <div class="item-row">
+      <span class="item-icon">${icon("in")}</span>
+      <span><span class="item-title">${html(item.reference)}</span><span class="item-meta">Paid${item.from ? ` · From @${html(item.from)}` : ""}</span></span>
+      <span class="item-amount in">+${html(trim(item.amount))} USDC</span>
+    </div>
+    <div class="item-actions"><div class="receipt"><button type="button" class="pill small" data-receipt="${item.id}" data-testid="receipt">${icon("shield")}Share proof of payment</button></div></div>
+  </li>`,
+  }));
+  const rows = [...requests, ...incoming, ...(now.payments ?? []).map((item) => ({ at: item.at, row: paymentRow(item) }))].sort((a, b) => b.at - a.at);
   links.innerHTML = rows.length
     ? rows.map((item) => item.row).join("")
     : `<li class="empty"><p class="muted">No activity yet.</p></li>`;
@@ -519,6 +539,13 @@ async function renderPayHub() {
       <h2>Charges to pay</h2>
       <ul class="activity" id="sent-list"><li class="empty"><p class="muted">Loading…</p></li></ul>
     </section>
+    <form id="pay-tag" class="section">
+      <h2>Pay a tag</h2>
+      <label class="field">Umbu tag<input name="to" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@their_tag" data-testid="pay-to"></label>
+      <label class="field">Amount (USDC)<input name="amount" required inputmode="decimal" pattern="[0-9]+([.][0-9]{1,7})?" placeholder="0.00" data-testid="pay-tag-amount"></label>
+      <label class="field">Reference<input name="reference" required maxlength="64" placeholder="Invoice number" data-testid="pay-tag-reference"></label>
+      <button class="btn" data-testid="pay-tag-continue">Continue</button>
+    </form>
     <form id="pay-link" class="section">
       <h2>Have a payment link?</h2>
       <label class="field">Payment link<input name="link" required autocomplete="off" placeholder="Paste the link you got" data-testid="pay-link"></label>
@@ -530,6 +557,24 @@ async function renderPayHub() {
     const id = requestIdOf(String(new FormData(form).get("link")));
     if (!id) return showError(new UmbuError("NotPaymentLink", "This is not a payment link."), form);
     location.hash = `#/pay/${id}`;
+  });
+  const tagForm = document.getElementById("pay-tag") as HTMLFormElement;
+  tagForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const values = new FormData(tagForm);
+    const to = String(values.get("to") ?? "").trim();
+    if (!parseTag(to)) return showError(new UmbuError("BadTag", "This is not an Umbu tag. It looks like @name."), tagForm);
+    const button = tagForm.querySelector("button")!;
+    button.disabled = true;
+    try {
+      const pay = await connect(saved);
+      const created = await pay.sends.create({ to, amount: String(values.get("amount")), reference: String(values.get("reference")).trim() });
+      location.hash = `#/send/${created.id}`;
+    } catch (error) {
+      button.disabled = false;
+      const code = error instanceof UmbuError ? error.code : "";
+      showError(code === "UnknownTag" ? new UmbuError("UnknownTag", `No one has the tag @${parseTag(to)}.`) : error, tagForm);
+    }
   });
   const pay = await connect(saved);
   const list = document.getElementById("sent-list")!;
@@ -588,6 +633,84 @@ async function renderAccount() {
     });
   };
   pay.tag.get().then(drawTag, () => drawTag(null));
+}
+
+async function renderSend(id: string) {
+  const saved = load()!;
+  app.innerHTML = `<a class="back" href="#/pay">${icon("back")}Pay</a><div class="progress"><span class="spinner"></span><p class="stage">Opening…</p></div>`;
+  try {
+    const pay = await connect(saved);
+    const { send, status: now } = await pay.sends.open(id);
+    const payable = now === "open" || now === "paying";
+    const amount = trim(send.amount);
+    const name = `@${html(send.payee.tag)}`;
+    app.innerHTML = `
+      <a class="back" href="#/pay">${icon("back")}Pay</a>
+      <h1>Pay ${name}</h1>
+      <section class="hero"><p class="label">Amount</p><div class="hero-row"><p class="balance" data-testid="pay-amount">${html(amount)} USDC</p></div></section>
+      <dl class="summary">
+        <div><dt>To</dt><dd data-testid="pay-payee">${name}</dd></div>
+        <div><dt>Reference</dt><dd>${html(send.reference)}</dd></div>
+        ${payable ? `<div><dt>Fee</dt><dd data-testid="pay-fee">…</dd></div><div id="topup-row" hidden><dt>Added to Umbu first</dt><dd data-testid="pay-topup"></dd></div>` : ""}
+      </dl>
+      <div id="act">
+        <button class="btn" id="pay" data-testid="pay" ${payable ? "" : "disabled"}>${payable ? (pay.unfinished(id) ? "Finish the payment" : "Pay with Umbu") : html(STATUS[now]?.[0] ?? now)}</button>
+      </div>
+      <div class="progress" id="progress" hidden><span class="spinner"></span><p class="stage" data-testid="stage"></p></div>`;
+    const act = document.getElementById("act")!;
+    const payButton = document.getElementById("pay") as HTMLButtonElement;
+    if (payable && !pay.unfinished(id)) {
+      payButton.disabled = true;
+      void pay
+        .estimate(id)
+        .then(
+          ({ fee, topUp }) => {
+            setText("[data-testid=pay-fee]", `${usdc(fee)} USDC`);
+            const row = document.getElementById("topup-row");
+            if (row && topUp > 0n) {
+              row.hidden = false;
+              setText("[data-testid=pay-topup]", `${usdc(topUp)} USDC`);
+            }
+          },
+          () => document.querySelector("[data-testid=pay-fee]")?.parentElement?.setAttribute("hidden", ""),
+        )
+        .finally(() => (payButton.disabled = false));
+    }
+    document.getElementById("pay")!.addEventListener("click", async (event) => {
+      const button = event.target as HTMLButtonElement;
+      button.disabled = true;
+      act.hidden = true;
+      const progress = document.getElementById("progress")!;
+      progress.hidden = false;
+      const stage = progress.querySelector(".stage")!;
+      follow(pay, stage);
+      try {
+        const paid = await pay.pay(id);
+        stage.textContent = "Confirming…";
+        const done = await pay.confirm(id);
+        const kept = load()!;
+        const made = { id, amount: send.amount, payee: `@${send.payee.tag}`, reference: send.reference, at: Date.now(), confirmed: done };
+        save({ ...kept, payments: [made, ...(kept.payments ?? []).filter((item) => item.id !== id)] });
+        app.innerHTML = `
+          <section class="success">
+            <span class="success-icon">${icon(done ? "check" : "shield")}</span>
+            <p class="label" data-testid="paid">${done ? "Paid" : "Payment sent"}</p>
+            <p class="balance">${html(amount)} USDC</p>
+            <p class="muted">To ${name} · ${html(send.reference)}</p>
+          </section>
+          <details class="share"><summary>Details</summary><p>${explorerTx(paid.transaction, "paid-tx")}</p></details>
+          <a class="btn" href="#/" data-testid="done">Done</a>`;
+      } catch (error) {
+        button.disabled = false;
+        act.hidden = false;
+        progress.hidden = true;
+        showError(error);
+      }
+    });
+  } catch (error) {
+    app.querySelector(".progress")?.remove();
+    showError(error);
+  }
 }
 
 async function renderPay(id: string) {
@@ -687,7 +810,7 @@ async function renderPay(id: string) {
             <p class="balance">${html(amount)} USDC</p>
             <p class="muted">To ${name} · ${html(request.reference)}</p>
           </section>
-          <details class="share"><summary>Details</summary><p data-testid="paid-tx">${html(paid.transaction)}</p></details>
+          <details class="share"><summary>Details</summary><p>${explorerTx(paid.transaction, "paid-tx")}</p></details>
           <a class="btn" href="#/" data-testid="done">Done</a>`;
       } catch (error) {
         button.disabled = false;
@@ -725,8 +848,9 @@ async function renderVerify(bundle: ReceiptBundle) {
         <div><dt>Date</dt><dd>${html(when(receipt.paidAt))}</dd></div>
         <div><dt>Confirmed by Umbu</dt><dd data-testid="verify-network">Yes</dd></div>
         <div><dt>Confirmed by the receiver</dt><dd data-testid="verify-selective">${proved ? "Yes" : failed ? "No" : "Not available"}</dd></div>
+        <div class="tx"><dt>Transaction</dt><dd>${explorerTx(receipt.transaction, "verify-tx")}</dd></div>
       </dl>
-      <details><summary>Verification details</summary><p>Request ${html(receipt.request)}</p><p>Transaction ${html(receipt.transaction)}</p></details>`;
+      <details><summary>Verification details</summary><p>Request ${html(receipt.request)}</p></details>`;
   } catch (error) {
     app.querySelector(".progress")?.remove();
     showError(error);
@@ -746,6 +870,8 @@ async function route() {
   if (!saved.ready) return renderActivate();
   const paying = /^#\/pay\/([0-9a-f]{64})$/.exec(location.hash);
   if (paying) return renderPay(paying[1]);
+  const sending = /^#\/send\/([0-9a-f]{64})$/.exec(location.hash);
+  if (sending) return renderSend(sending[1]);
   if (location.hash === "#/charge") return renderCharge();
   if (location.hash === "#/pay") return renderPayHub();
   if (location.hash === "#/account") return renderAccount();
