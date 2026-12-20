@@ -226,7 +226,7 @@ async function renderHome() {
           <a class="button small" href="#/add" data-testid="add-start">Add</a>
         </div>
         <div class="card balance-card">
-          <p class="muted">Balance</p><p class="balance" data-testid="balance" aria-busy="true">…</p><p class="muted small" data-testid="private"></p>
+          <p class="muted">Balance</p><p class="balance" data-testid="balance" aria-busy="true">…</p><p class="muted small" data-testid="balance-status" role="status">Updating…</p><p class="muted small" data-testid="private"></p>
           <div class="row-actions"><a class="button" href="#/request" data-testid="charge">Request</a><a class="button secondary" href="#/pay" data-testid="pay-action">Pay</a></div>
         </div>
         <div class="card" id="links"><h2>Activity</h2><ul id="links-list"><li class="muted small">Loading…</li></ul></div>
@@ -242,7 +242,10 @@ async function renderHome() {
   // The remembered balance stays marked busy until the fresh one replaces it.
   const drawBalance = (kept: bigint, cash: bigint, fresh: boolean) => {
     setText("[data-testid=balance]", `${usdc(kept + cash)} USDC`);
-    if (fresh) document.querySelector("[data-testid=balance]")?.removeAttribute("aria-busy");
+    if (fresh) {
+      document.querySelector("[data-testid=balance]")?.removeAttribute("aria-busy");
+      setText("[data-testid=balance-status]", "");
+    }
     setText("[data-testid=private]", kept > 0n ? `${usdc(kept)} USDC in Umbu` : "");
     // Money outside the private balance waits on top, with a way in.
     const task = document.getElementById("add-task");
@@ -260,6 +263,7 @@ async function renderHome() {
     () => {
       if (!seen) setText("[data-testid=balance]", "—");
       document.querySelector("[data-testid=balance]")?.removeAttribute("aria-busy");
+      setText("[data-testid=balance-status]", "Couldn't update balance.");
     },
   );
   const tagBox = document.getElementById("tag-box")!;

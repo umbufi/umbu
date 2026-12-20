@@ -13,11 +13,13 @@
 //
 //   node scripts/testnet/abc.ts [service url]   (default http://127.0.0.1:8092)
 //   node scripts/testnet/abc.ts --hosted        (the apps and service on Railway)
+//   UX_CAPTURE_DIR=/tmp/umbu-review node scripts/testnet/abc.ts --hosted
 //
 // Locally, start the service with MEMBER_APP_URLS='{"troqpay":"http://127.0.0.1:5181/","reference-client":"http://127.0.0.1:5180/"}'.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { chromium, type Page } from "playwright-core";
 import { createServer } from "vite";
 
@@ -36,6 +38,11 @@ const REFERENCE = hosted ? HOSTED.reference : "http://127.0.0.1:5180/";
 const TROQPAY = hosted ? HOSTED.troqpay : "http://127.0.0.1:5181/";
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
+const captureDir = process.env.UX_CAPTURE_DIR;
+if (captureDir) mkdirSync(captureDir, { recursive: true });
+async function capture(page: Page, name: string) {
+  if (captureDir) await page.screenshot({ path: join(captureDir, `${name}.png`), fullPage: true });
+}
 const started = Date.now();
 const log = (who: string, text: string) => console.log(`${String(Math.round((Date.now() - started) / 1000)).padStart(4)} s  ${who}: ${text}`);
 
@@ -122,6 +129,7 @@ async function payFromUmbu(who: string, page: Page) {
   assert.equal(await page.getByTestId("pay-topup").isVisible(), false, `${who} must reuse the balance in Umbu`);
   assert.equal(await button.textContent(), "Pay with Umbu");
   log(who, `fee ${await fee.textContent()}, no top-up`);
+  await capture(page, `review-${who.replaceAll(/[^a-z0-9]+/gi, "-").toLowerCase()}`);
   await button.click();
   await until(who, page, "[data-testid=paid]");
   await page.getByText("Details", { exact: true }).click();
@@ -171,6 +179,7 @@ async function verify(who: string, link: string) {
     transaction: await read("verify-tx"),
     explorer: await tx.count() ? await tx.getAttribute("href") : null,
   };
+  await capture(page, `verify-${who}-${seen.result === "Valid" || seen.result === "Payment confirmed" ? seen.transaction : "invalid"}`);
   log(who, JSON.stringify(seen));
   await page.context().close();
   return seen;
@@ -196,9 +205,13 @@ try {
   const a = await open("A", TROQPAY);
   await signUp("A", a, "Atlas Trading", "BR", "[data-testid=balance]");
   await addAll("A", a);
+  await capture(a, "01-troqpay-balance");
 
   const b = await open("B", REFERENCE);
+  await b.setViewportSize({ width: 1280, height: 800 });
   await signUp("B", b, "Northwind Supply Ltd", "DE", "[data-testid=balance]");
+  await b.locator("[data-testid=balance]:not([aria-busy])").waitFor({ timeout: 300_000 });
+  await capture(b, "02-neobank-account");
   const first = await ask("B", b, "250", "INV-2031");
 
   const response = await fetch(first.link);
@@ -211,6 +224,8 @@ try {
   await a.getByTestId("pay-action").click();
   await a.getByTestId("pay-link").fill(first.link);
   await a.getByTestId("open-link").click();
+  await a.getByTestId("pay").waitFor({ timeout: 120_000 });
+  await capture(a, "03-troqpay-review");
   const txA = await payFromUmbu("A", a);
   await confirmed(first.id);
   log("auditor", `request ${first.id.slice(0, 12)} paid`);
@@ -218,9 +233,12 @@ try {
   await a.getByTestId("done").click();
   await a.locator(`[data-payment-receipt="${first.id}"]`).click({ timeout: 120_000 });
   assert.equal(await a.getByTestId("payment-receipt-tx").getAttribute("href"), explorer(txA));
+  await a.locator("[data-testid=balance]:not([aria-busy])").waitFor({ timeout: 300_000 });
+  await capture(a, "04-troqpay-payment-receipt");
 
   // B proves what it received; a stranger checks it, then two changed copies.
   const bLink = await shareReceipt("B", b, REFERENCE, "INV-2031");
+  await capture(b, "05-neobank-receipt");
   const bBundle = bundleOf(bLink);
   const honest = await verify("verifier", bLink);
   checkReceipt(honest, txA, 250, "Northwind Supply Ltd", "Valid");
@@ -265,6 +283,7 @@ try {
   await b.getByTestId("done").click();
   await b.getByTestId("payment-receipt").first().click({ timeout: 120_000 });
   assert.equal(await b.getByTestId("payment-receipt-tx").getAttribute("href"), explorer(txDirect));
+  await capture(b, "06-neobank-payment-receipt");
   const directLink = await shareReceipt("C", c, TROQPAY, "TAG-25");
   const directBundle = bundleOf(directLink);
   const directChecked = await verify("verifier", directLink);

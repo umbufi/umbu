@@ -318,6 +318,7 @@ async function renderHome() {
         <p class="balance"><span class="value" data-testid="balance" aria-busy="true">…</span><span class="dots" aria-hidden="true">••••••</span></p>
         <label class="eye"><input type="checkbox" aria-label="Hide balance">${icon("eyeOff", "hidden")}${icon("eye", "shown")}</label>
       </div>
+      <p class="note" data-testid="balance-status" role="status">Updating…</p>
       <p class="note" data-testid="private"></p>
     </section>
     <nav class="actions" aria-label="Actions">
@@ -331,7 +332,10 @@ async function renderHome() {
   // The remembered balance stays marked busy until the fresh one replaces it.
   const drawBalance = (kept: bigint, cash: bigint, fresh: boolean) => {
     setText("[data-testid=balance]", `${usdc(kept + cash)} USDC`);
-    if (fresh) document.querySelector("[data-testid=balance]")?.removeAttribute("aria-busy");
+    if (fresh) {
+      document.querySelector("[data-testid=balance]")?.removeAttribute("aria-busy");
+      setText("[data-testid=balance-status]", "");
+    }
     const note = document.querySelector("[data-testid=private]");
     if (note) note.innerHTML = kept > 0n ? `${icon("shield")}<span>${html(usdc(kept))} USDC in Umbu</span>` : "";
     // Money outside the private balance waits on top, with a way in.
@@ -351,6 +355,7 @@ async function renderHome() {
     () => {
       if (!seen) setText("[data-testid=balance]", "—");
       document.querySelector("[data-testid=balance]")?.removeAttribute("aria-busy");
+      setText("[data-testid=balance-status]", "Couldn't update balance.");
     },
   );
   pay.tag.get().then(
