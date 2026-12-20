@@ -284,6 +284,7 @@ const paymentRow = (item: NonNullable<Saved["payments"]>[number]) => `<li>
       <span><span class="item-title">${html(item.payee)}</span><span class="item-meta">${item.confirmed ? "Paid" : "Sent"} · ${html(item.reference)}</span></span>
       <span class="item-amount">−${html(trim(item.amount))} USDC</span>
     </div>
+    <div class="item-actions"><button type="button" class="pill small" data-payment-receipt="${html(item.id)}" data-testid="payment-receipt">View receipt</button></div>
   </li>`;
 
 async function renderHome() {
@@ -386,6 +387,19 @@ async function renderHome() {
     ? rows.map((item) => item.row).join("")
     : `<li class="empty"><p class="muted">No activity yet.</p></li>`;
   copyButtons(links);
+  links.querySelectorAll<HTMLButtonElement>("[data-payment-receipt]").forEach((button) =>
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        const { receipt } = await pay.receipts.network(button.dataset.paymentReceipt!);
+        button.parentElement!.innerHTML = `<div class="receipt"><p>Paid to ${html(receipt.payeeName)} · ${html(trim(receipt.amount))} USDC</p>
+          <p>Reference ${html(receipt.reference)}</p><p>Transaction ${explorerTx(receipt.transaction, "payment-receipt-tx")}</p></div>`;
+      } catch (error) {
+        button.disabled = false;
+        showError(error);
+      }
+    }),
+  );
   links.querySelectorAll<HTMLButtonElement>("[data-receipt]").forEach((button) =>
     button.addEventListener("click", async () => {
       button.disabled = true;

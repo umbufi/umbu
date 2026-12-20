@@ -214,6 +214,10 @@ try {
   const txA = await payFromUmbu("A", a);
   await confirmed(first.id);
   log("auditor", `request ${first.id.slice(0, 12)} paid`);
+  // The payer can recover the verified network receipt from its own activity.
+  await a.getByTestId("done").click();
+  await a.locator(`[data-payment-receipt="${first.id}"]`).click({ timeout: 120_000 });
+  assert.equal(await a.getByTestId("payment-receipt-tx").getAttribute("href"), explorer(txA));
 
   // B proves what it received; a stranger checks it, then two changed copies.
   const bLink = await shareReceipt("B", b, REFERENCE, "INV-2031");
@@ -258,6 +262,9 @@ try {
   await b.getByTestId("pay-tag-continue").click();
   const txDirect = await payFromUmbu("B (direct send)", b);
   assert.equal(await b.getByTestId("paid").textContent(), "Paid");
+  await b.getByTestId("done").click();
+  await b.getByTestId("payment-receipt").first().click({ timeout: 120_000 });
+  assert.equal(await b.getByTestId("payment-receipt-tx").getAttribute("href"), explorer(txDirect));
   const directLink = await shareReceipt("C", c, TROQPAY, "TAG-25");
   const directBundle = bundleOf(directLink);
   const directChecked = await verify("verifier", directLink);

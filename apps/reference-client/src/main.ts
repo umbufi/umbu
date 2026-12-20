@@ -23,6 +23,7 @@ interface Saved {
   country: string;
   ready: boolean;
   requests: { id: string; link: string; amount: string; reference: string; sentTo?: string }[];
+  payments?: { id: string; amount: string; payee: string; reference: string; at: number; confirmed: boolean }[];
 }
 
 const COUNTRIES: [string, string][] = [
@@ -146,7 +147,7 @@ const RECOVERY = "umbu-recovery/1";
 const randomHex = (size: number) => Buffer.from(crypto.getRandomValues(new Uint8Array(size))).toString("hex");
 function saveRecovery() {
   const saved = load()!;
-  const file = { format: RECOVERY, app: MEMBER, seed: saved.seed, name: saved.name, country: saved.country, requests: saved.requests };
+  const file = { format: RECOVERY, app: MEMBER, seed: saved.seed, name: saved.name, country: saved.country, requests: saved.requests, payments: saved.payments ?? [] };
   const url = URL.createObjectURL(new Blob([`${JSON.stringify(file, null, 2)}\n`], { type: "application/json" }));
   Object.assign(document.createElement("a"), { href: url, download: `${MEMBER}-recovery.json` }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -159,7 +160,11 @@ function readRecovery(text: string): Saved | null {
     const requests = (Array.isArray(file.requests) ? file.requests : []).filter(
       (item: Saved["requests"][number]) => /^[0-9a-f]{64}$/.test(item?.id) && [item.link, item.amount, item.reference].every((value) => typeof value === "string"),
     );
-    return { seed: file.seed, databaseKey: randomHex(32), name: file.name, country: file.country, ready: false, requests };
+    const payments = (Array.isArray(file.payments) ? file.payments : []).filter(
+      (item: NonNullable<Saved["payments"]>[number]) =>
+        /^[0-9a-f]{64}$/.test(item?.id) && [item.amount, item.payee, item.reference].every((value) => typeof value === "string") && typeof item.at === "number",
+    );
+    return { seed: file.seed, databaseKey: randomHex(32), name: file.name, country: file.country, ready: false, requests, payments };
   } catch {
     return null;
   }
@@ -221,10 +226,10 @@ async function renderHome() {
           <a class="button small" href="#/add" data-testid="add-start">Add</a>
         </div>
         <div class="card balance-card">
-          <p class="muted">Balance</p><p class="balance" data-testid="balance" aria-busy="true">…</p><p class="muted small" data-testid="private">Ready to receive</p>
+          <p class="muted">Balance</p><p class="balance" data-testid="balance" aria-busy="true">…</p><p class="muted small" data-testid="private"></p>
           <div class="row-actions"><a class="button" href="#/request" data-testid="charge">Request</a><a class="button secondary" href="#/pay" data-testid="pay-action">Pay</a></div>
         </div>
-        <div class="card" id="links"><h2>Your requests</h2><ul id="links-list"><li class="muted small">Loading…</li></ul></div>
+        <div class="card" id="links"><h2>Activity</h2><ul id="links-list"><li class="muted small">Loading…</li></ul></div>
       </div>
       <div class="col">
         <div class="card" id="todo"><h2>Requests to pay</h2><ul id="sent-list"><li class="muted small">Loading…</li></ul></div>
@@ -238,7 +243,7 @@ async function renderHome() {
   const drawBalance = (kept: bigint, cash: bigint, fresh: boolean) => {
     setText("[data-testid=balance]", `${usdc(kept + cash)} USDC`);
     if (fresh) document.querySelector("[data-testid=balance]")?.removeAttribute("aria-busy");
-    setText("[data-testid=private]", kept > 0n ? `${usdc(kept)} USDC in Umbu` : "Ready to receive");
+    setText("[data-testid=private]", kept > 0n ? `${usdc(kept)} USDC in Umbu` : "");
     // Money outside the private balance waits on top, with a way in.
     const task = document.getElementById("add-task");
     if (task) task.hidden = cash < MIN_ADD;
@@ -325,7 +330,13 @@ async function renderHome() {
           ${actions ? `<div class="row-actions">${actions}</div>` : ""}</li>`;
     }),
   );
-  const received = await pay.sends.received().catch(() => []);
+  let received: Awaited<ReturnType<typeof pay.sends.received>> = [];
+  let receivedError = false;
+  try {
+    received = await pay.sends.received();
+  } catch {
+    receivedError = true;
+  }
   const rows = [
     ...received.map(
       (item) => `<li><div class="row"><div><strong>${html(short(item.amount))} USDC</strong> · ${html(item.reference)}
@@ -334,10 +345,30 @@ async function renderHome() {
           <div class="row-actions"><button type="button" class="small secondary" data-receipt="${item.id}" data-testid="receipt">Share receipt</button></div></li>`,
     ),
     ...asked,
+    ...(load()!.payments ?? []).map(
+      (item) => `<li><div class="row"><div><strong>−${html(short(item.amount))} USDC</strong> · ${html(item.reference)}
+          <p class="muted small">To ${html(item.payee)}</p></div>
+          <span class="tag">${item.confirmed ? "Paid" : "Sent"}</span></div>
+          <div class="row-actions"><button type="button" class="small secondary" data-payment-receipt="${html(item.id)}" data-testid="payment-receipt">View receipt</button></div></li>`,
+    ),
+    ...(receivedError ? [`<li class="error" data-testid="received-error">Could not load received payments. Refresh to try again.</li>`] : []),
   ];
   if (!document.body.contains(links)) return;
   links.innerHTML = rows.length ? rows.join("") : `<li class="muted small">No requests yet.</li>`;
   copyButtons(links);
+  links.querySelectorAll<HTMLButtonElement>("[data-payment-receipt]").forEach((button) =>
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        const { receipt } = await pay.receipts.network(button.dataset.paymentReceipt!);
+        button.parentElement!.innerHTML = `<div><p>Paid to ${html(receipt.payeeName)} · ${html(short(receipt.amount))} USDC</p>
+          <p>Reference ${html(receipt.reference)}</p><p>Transaction ${explorerTx(receipt.transaction, "payment-receipt-tx")}</p></div>`;
+      } catch (error) {
+        button.disabled = false;
+        showError(error);
+      }
+    }),
+  );
   links.querySelectorAll<HTMLButtonElement>("[data-receipt]").forEach((button) =>
     button.addEventListener("click", async () => {
       button.disabled = true;
@@ -568,6 +599,9 @@ async function renderSend(id: string) {
         const paid = await pay.pay(id);
         stage.textContent = "Confirming…";
         const done = await pay.confirm(id);
+        const kept = load()!;
+        const made = { id, amount: send.amount, payee: `@${send.payee.tag}`, reference: send.reference, at: Date.now(), confirmed: done };
+        save({ ...kept, payments: [made, ...(kept.payments ?? []).filter((item) => item.id !== id)] });
         app.innerHTML = `<div class="narrow"><div class="card success">
           <span class="ok">${CHECK}</span>
           <p class="stage" data-testid="paid">${done ? "Paid" : "Sent"}</p>
@@ -668,6 +702,9 @@ async function renderPay(id: string) {
         const paid = await pay.pay(id);
         stage.textContent = "Confirming…";
         const done = await pay.confirm(id);
+        const kept = load()!;
+        const made = { id, amount: request.amount, payee: request.payee.name, reference: request.reference, at: Date.now(), confirmed: done };
+        save({ ...kept, payments: [made, ...(kept.payments ?? []).filter((item) => item.id !== id)] });
         app.innerHTML = `<div class="narrow"><div class="card success">
           <span class="ok">${CHECK}</span>
           <p class="stage" data-testid="paid">${done ? "Paid" : "Sent"}</p>
