@@ -1,13 +1,13 @@
 // The A→B→C run in headless Chrome, each business in a browser of its own:
 //   1. A opens its TroqPay account and adds its test USDC to Umbu, as the
 //      home's first task offers: the money waits private before any payment.
-//   2. B, a supplier on the reference client, opens its account and asks for 250 USDC.
-//   3. A opens the link's neutral page, picks "Pay with TroqPay" and pays from
-//      its private balance, with the fee shown before it pays.
+//   2. B, on the reference client, shares an expiring request for 250 USDC.
+//   3. A opens the link in TroqPay and pays from its private balance.
 //   4. B shares a receipt of A's payment; a browser with no account checks it,
 //      and a copy with one field changed fails.
-//   5. C, on TroqPay, asks B for 100 USDC; B pays from what it received, and C
-//      shares its proof of payment the same way.
+//   5. C, on TroqPay, asks for 100 USDC using B's tag; B pays from what it
+//      received. C shares its proof of payment the same way.
+//   6. B makes a separate payment to C's tag without a request.
 // The auditor must be running: each payment counts once it is confirmed. The
 // receipts and what the verifier saw go to evidence/receipts-<first request>.json.
 //
@@ -15,6 +15,8 @@
 //   node scripts/testnet/abc.ts --hosted        (the apps and service on Railway)
 //
 // Locally, start the service with MEMBER_APP_URLS='{"troqpay":"http://127.0.0.1:5181/","reference-client":"http://127.0.0.1:5180/"}'.
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { chromium, type Page } from "playwright-core";
 import { createServer } from "vite";
@@ -71,14 +73,27 @@ async function signUp(who: string, page: Page, name: string, country: string, do
   log(who, "account open");
 }
 
-async function ask(who: string, page: Page, amount: string, reference: string) {
+async function ask(who: string, page: Page, amount: string, reference: string, to?: string) {
   await page.getByTestId("charge").click();
+  if (to) await page.getByTestId("to").fill(to);
   await page.getByTestId("amount").fill(amount);
   await page.getByTestId("reference").fill(reference);
+  await page.getByTestId("days").selectOption("1");
   await page.getByTestId("send-request").click();
-  const link = await page.getByTestId("link").first().inputValue({ timeout: 60_000 });
+  const link = await page.getByTestId("link").inputValue({ timeout: 60_000 });
+  assert.equal(await page.getByTestId("charge-result").textContent(), to ? "Charge sent" : "Link ready");
   log(who, `asks ${amount} USDC (${reference}): ${link}`);
   return { link, id: link.split("/r/")[1] };
+}
+
+async function chooseTag(page: Page, tag: string) {
+  const choose = page.getByTestId("choose-tag");
+  await page.getByTestId("tag-input").or(choose).waitFor({ timeout: 120_000 });
+  if (await choose.isVisible()) await choose.click();
+  await page.getByTestId("tag-input").fill(tag);
+  await page.getByTestId("tag-save").click();
+  await page.getByTestId("my-tag").waitFor({ timeout: 60_000 });
+  assert.equal(await page.getByTestId("my-tag").textContent(), tag);
 }
 
 /** Adds everything outside the private balance to Umbu from the home's task, all of it as prefilled. */
@@ -94,11 +109,28 @@ async function addAll(who: string, page: Page) {
   log(who, `balance ${await page.getByTestId("balance").textContent()}, ${await page.getByTestId("private").textContent()}`);
 }
 
-/** Waits for the fee the pay screen shows before paying, and logs it. */
-async function fee(who: string, page: Page) {
-  await page.waitForFunction(() => (document.querySelector("[data-testid=pay-fee]")?.textContent ?? "…") !== "…", null, { timeout: 120_000 });
-  const topUp = (await page.getByTestId("pay-topup").isVisible()) ? `, ${await page.getByTestId("pay-topup").textContent()} added to Umbu first` : "";
-  log(who, `fee ${await page.getByTestId("pay-fee").textContent()}${topUp}`);
+const explorer = (hash: string) => `https://stellar.expert/explorer/testnet/tx/${hash}`;
+
+/** Confirms each payment is funded from Umbu and carries a usable transaction link. */
+async function payFromUmbu(who: string, page: Page) {
+  const button = page.getByTestId("pay");
+  await button.waitFor({ timeout: 120_000 });
+  const fee = page.getByTestId("pay-fee");
+  await fee.waitFor({ timeout: 120_000 });
+  await page.waitForFunction(() => document.querySelector("[data-testid=pay-fee]")?.textContent !== "…", null, { timeout: 120_000 });
+  assert.match((await fee.textContent()) ?? "", /^\d+\.\d{2} USDC$/);
+  assert.equal(await page.getByTestId("pay-topup").isVisible(), false, `${who} must reuse the balance in Umbu`);
+  assert.equal(await button.textContent(), "Pay with Umbu");
+  log(who, `fee ${await fee.textContent()}, no top-up`);
+  await button.click();
+  await until(who, page, "[data-testid=paid]");
+  await page.getByText("Details", { exact: true }).click();
+  const link = page.getByTestId("paid-tx");
+  const hash = (await link.textContent())?.trim() ?? "";
+  assert.match(hash, /^[0-9a-f]{64}$/);
+  assert.equal(await link.getAttribute("href"), explorer(hash));
+  log(who, `transaction ${hash}`);
+  return hash;
 }
 
 async function confirmed(id: string) {
@@ -111,11 +143,12 @@ async function confirmed(id: string) {
 }
 
 /** The payee shares its receipt from the list of requests; returns the link. */
-async function shareReceipt(who: string, page: Page, home: string) {
+async function shareReceipt(who: string, page: Page, home: string, reference: string) {
   // One navigation only: two in a row race the wallet's local database.
   await page.goto(home);
-  await page.getByTestId("receipt").first().click({ timeout: 120_000 });
-  const link = await page.getByTestId("receipt-link").inputValue({ timeout: 300_000 });
+  const row = page.locator("li").filter({ hasText: reference });
+  await row.getByTestId("receipt").click({ timeout: 120_000 });
+  const link = await row.getByTestId("receipt-link").inputValue({ timeout: 300_000 });
   log(who, `receipt link of ${link.length} characters`);
   return link;
 }
@@ -128,10 +161,29 @@ async function verify(who: string, link: string) {
   const page = await open(who, link);
   await page.getByTestId("verify-result").waitFor({ timeout: 300_000 });
   const read = async (id: string) => (await page.getByTestId(id).textContent({ timeout: 1000 }).catch(() => null))?.trim() ?? null;
-  const seen = { result: await read("verify-result"), network: await read("verify-network"), selective: await read("verify-selective"), amount: await read("verify-amount") };
+  const tx = page.getByTestId("verify-tx");
+  const seen = {
+    result: await read("verify-result"),
+    network: await read("verify-network"),
+    selective: await read("verify-selective"),
+    amount: await read("verify-amount"),
+    payee: await read("verify-payee"),
+    transaction: await read("verify-tx"),
+    explorer: await tx.count() ? await tx.getAttribute("href") : null,
+  };
   log(who, JSON.stringify(seen));
   await page.context().close();
   return seen;
+}
+
+function checkReceipt(seen: Awaited<ReturnType<typeof verify>>, hash: string, amount: number, payee: string, verdict: string) {
+  assert.equal(seen.result, verdict);
+  assert.equal(seen.network, verdict === "Valid" ? "Valid" : "Yes");
+  assert.equal(seen.selective, seen.network);
+  assert.equal(Number(seen.amount?.replace(/ USDC$/, "").replaceAll(",", "")), amount);
+  assert.equal(seen.payee, payee);
+  assert.equal(seen.transaction, hash);
+  assert.equal(seen.explorer, explorer(hash));
 }
 
 async function balance(who: string, page: Page) {
@@ -149,47 +201,67 @@ try {
   await signUp("B", b, "Northwind Supply Ltd", "DE", "[data-testid=balance]");
   const first = await ask("B", b, "250", "INV-2031");
 
-  // A gets the link, opens it and picks its app on the neutral page.
-  await a.goto(first.link);
-  const neutral = await a.locator("main").innerText();
-  log("A", `neutral page: ${neutral.includes("250.00 USDC") && neutral.includes("Northwind Supply Ltd") ? "amount and payee shown" : "MISSING amount or payee"}`);
-  await a.getByText("Pay with TroqPay").click();
-  await a.getByTestId("pay").waitFor({ timeout: 120_000 });
-  log("A", `sees ${await a.getByTestId("pay-amount").textContent()} to ${await a.getByTestId("pay-payee").textContent()}`);
-  await fee("A", a);
-  await a.getByTestId("pay").click();
-  await until("A", a, "[data-testid=paid]");
-  log("A", `${await a.getByTestId("paid").textContent()}, transaction ${await a.getByTestId("paid-tx").textContent()}`);
+  const response = await fetch(first.link);
+  assert.ok(response.ok);
+  assert.match(await response.text(), /250\.00 USDC[\s\S]*Northwind Supply Ltd[\s\S]*Valid until/);
+  const signedResponse = await fetch(new URL(`/v1/requests/${first.id}`, service));
+  assert.ok(signedResponse.ok);
+  const { request: { request: { createdAt, expiresAt } } } = await signedResponse.json();
+  assert.equal(Date.parse(expiresAt) - Date.parse(createdAt), 86_400_000);
+  await a.getByTestId("pay-action").click();
+  await a.getByTestId("pay-link").fill(first.link);
+  await a.getByTestId("open-link").click();
+  const txA = await payFromUmbu("A", a);
   await confirmed(first.id);
   log("auditor", `request ${first.id.slice(0, 12)} paid`);
 
   // B proves what it received; a stranger checks it, then two changed copies.
-  const bLink = await shareReceipt("B", b, REFERENCE);
+  const bLink = await shareReceipt("B", b, REFERENCE, "INV-2031");
   const bBundle = bundleOf(bLink);
   const honest = await verify("verifier", bLink);
+  checkReceipt(honest, txA, 250, "Northwind Supply Ltd", "Valid");
   const changedAmount = await verify("verifier", linkWith(bLink, { ...bBundle, network: { ...bBundle.network, receipt: { ...bBundle.network.receipt, amount: "2500.0000000" } } }));
   const changedNote = await verify(
     "verifier",
     linkWith(bLink, { ...bBundle, selective: { ...bBundle.selective, publicInputs: { ...bBundle.selective.publicInputs, amounts: bBundle.selective.publicInputs.amounts.map((amount: string) => String(BigInt(amount) * 10n)) } } }),
   );
+  assert.equal(changedAmount.result, "Not valid");
+  assert.equal(changedNote.result, "Not valid");
 
   const c = await open("C", TROQPAY);
   await signUp("C", c, "Lumen Studio", "MX", "[data-testid=balance]");
-  const second = await ask("C", c, "100", "INV-77");
+  const suffix = randomBytes(5).toString("hex");
+  const bTag = `@northwind_${suffix}`;
+  const cTag = `@lumen_${suffix}`;
+  await chooseTag(b, bTag);
+  const second = await ask("C", c, "100", "INV-77", bTag);
+  await c.getByTestId("done").click();
+  await chooseTag(c, cTag);
 
-  // B pays C from what A paid it: no new deposit.
-  await b.goto(`${REFERENCE}#/pay/${second.id}`);
-  await b.getByTestId("pay").waitFor({ timeout: 120_000 });
-  await fee("B", b);
-  await b.getByTestId("pay").click();
-  await until("B", b, "[data-testid=paid]");
-  log("B", `paid C, transaction ${await b.getByTestId("paid-tx").textContent()}`);
+  // B pays C from what A paid it, right from the inbox.
+  const review = b.locator(`[data-testid=review][href="#/pay/${second.id}"]`);
+  await review.click({ timeout: 120_000 });
+  const txB = await payFromUmbu("B", b);
   await confirmed(second.id);
   log("auditor", `request ${second.id.slice(0, 12)} paid`);
 
-  const cLink = await shareReceipt("C", c, TROQPAY);
+  const cLink = await shareReceipt("C", c, TROQPAY, "INV-77");
   const cBundle = bundleOf(cLink);
   const cChecked = await verify("verifier", cLink);
+  checkReceipt(cChecked, txB, 100, "Lumen Studio", "Payment confirmed");
+
+  await b.getByTestId("done").click();
+  await b.getByTestId("pay-action").click();
+  await b.getByTestId("pay-to").fill(cTag);
+  await b.getByTestId("pay-tag-amount").fill("25");
+  await b.getByTestId("pay-tag-reference").fill("TAG-25");
+  await b.getByTestId("pay-tag-continue").click();
+  const txDirect = await payFromUmbu("B (direct send)", b);
+  assert.equal(await b.getByTestId("paid").textContent(), "Paid");
+  const directLink = await shareReceipt("C", c, TROQPAY, "TAG-25");
+  const directBundle = bundleOf(directLink);
+  const directChecked = await verify("verifier", directLink);
+  checkReceipt(directChecked, txDirect, 25, cTag, "Payment confirmed");
   const file = new URL(`../../evidence/receipts-${first.id.slice(0, 12)}.json`, import.meta.url);
   writeFileSync(
     file,
@@ -200,6 +272,7 @@ try {
         runs: [
           { payee: "B (reference client)", receipts: bBundle, verifier: { honest, changedAmount, changedNote } },
           { payee: "C (TroqPay)", receipts: cBundle, verifier: { honest: cChecked } },
+          { payee: "C (direct to tag)", receipts: directBundle, verifier: { honest: directChecked } },
         ],
       },
       null,

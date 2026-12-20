@@ -3,10 +3,9 @@
 **Private payments between businesses on Stellar, from a balance that keeps earning.**
 
 Umbu is a shared network that business accounts plug into. Each member app
-keeps its customers, its brand and its pricing. Through Umbu, its companies ask
-for payments with a link, pay companies on any other member app without
-outsiders seeing who paid whom or how much, and keep their balance in a
-yield-vault share while it waits.
+keeps its customers, its brand and its pricing. Companies can share a payment
+request, pay across member apps, and keep the balance they receive as vault
+shares in a private pool.
 
 Built by [TroqPay](https://troqpay.com), its first member. Stellar Testnet
 only, with test assets. Nothing here has been audited.
@@ -17,16 +16,17 @@ only, with test assets. Nothing here has been audited.
   The vault's shares enter a Stellar Private Payments (SPP) pool, so the
   protected balance is the yield position itself.
 - **Admission.** Only companies a member admits enter the pool's allowlist.
-- **Payment.** The payee signs a payment request and shares a link. The payer's
+- **Payment.** The payee signs an expiring payment request and shares a link
+  or sends the request to the payer's Umbu tag. The payer's
   browser builds the proof with the SPP SDK and pays in shares, and a relayer
   of the network sends the transaction, so the payer's account does not appear
   on it.
 - **Confirmation.** The network's auditor holds the pool's view key. It opens
   each reported payment and marks the request paid only when the payee, the
   shares and the time match the quote.
-- **Receipt.** The network signs a receipt for each paid request, and the payee
-  can share a disclosure of that one payment that anyone checks in a browser,
-  with no account.
+- **Receipt.** The network signs a receipt for each confirmed payment. The
+  recipient can share a receipt that anyone can verify in a browser and open in
+  the Stellar Testnet explorer using its transaction hash.
 - **Revenue.** The pool and vault fees are split between the network and its
   members by published rules (test values in
   [`members.json`](deployments/testnet/v2/members.json)).
@@ -52,8 +52,26 @@ Payee app            Network service            Auditor          Payer app
 | Reference client (Demo Neobank) | https://reference-client-testnet.up.railway.app |
 | Network service | https://network-testnet.up.railway.app (`/.well-known/umbu.json`, `/v1/health`) |
 
-The two apps are separate members of the same network. Open an account in one,
-ask for a payment, and pay the link from the other.
+Use three browser profiles for the test. Each new account receives test USDC.
+
+1. In TroqPay, open **Atlas Trading** and select **Add to Umbu** from the home
+   screen to move its test balance.
+2. In Demo Neobank, open **Northwind Supply Ltd** and save a unique Umbu tag.
+   Select **Request**, leave **Who pays** blank, enter 250 USDC, a reference
+   and a validity period, then select **Create link** and **Copy**.
+3. In Atlas's TroqPay, select **Pay**, paste the link in **Have a payment link?**
+   and select **Open**. Review the fee and select **Pay with Umbu**.
+4. Back in Northwind's app, refresh and select **Share receipt** on the paid
+   request. Open the receipt in a signed-out browser and select the hash under
+   **Transaction** to see it in the Stellar Testnet explorer.
+5. In a third profile, open **Lumen Studio** in TroqPay and select **Charge**.
+   Enter Northwind's tag under **Who pays**, request 100 USDC and select
+   **Send charge**. In Northwind's **Requests to pay**, select **Review** and
+   pay from the balance it just received. Refresh Lumen's app and select
+   **Share proof of payment** to verify the second payment.
+
+To try a direct transfer, give Lumen its own tag, then use **Pay a tag** in
+Northwind's app. Lumen can share the receipt from its activity.
 
 ## Build on Umbu
 
