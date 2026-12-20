@@ -7,7 +7,7 @@
 //      and a copy with one field changed fails.
 //   5. C, on TroqPay, asks for 100 USDC using B's tag; B pays from what it
 //      received. C shares its proof of payment the same way.
-//   6. B makes a separate payment to C's tag without a request.
+//   6. B pays C's tag directly, then A pays B's tag directly.
 // The auditor must be running: each payment counts once it is confirmed. The
 // receipts and what the verifier saw go to evidence/receipts-<first request>.json.
 //
@@ -288,6 +288,24 @@ try {
   const directBundle = bundleOf(directLink);
   const directChecked = await verify("verifier", directLink);
   checkReceipt(directChecked, txDirect, 25, cTag, "Payment confirmed");
+
+  // Repeat the direct send in the other direction, to the reference client.
+  await a.getByTestId("pay-action").click();
+  await a.getByTestId("pay-to").fill(bTag);
+  await a.getByTestId("pay-tag-amount").fill("10");
+  await a.getByTestId("pay-tag-reference").fill("TAG-10");
+  await a.getByTestId("pay-tag-continue").click();
+  const txToB = await payFromUmbu("A (direct send)", a);
+  assert.equal(await a.getByTestId("paid").textContent(), "Paid");
+  await a.getByTestId("done").click();
+  const sentToB = a.locator("li").filter({ hasText: "TAG-10" });
+  await sentToB.getByTestId("payment-receipt").click({ timeout: 120_000 });
+  assert.equal(await sentToB.getByTestId("payment-receipt-tx").getAttribute("href"), explorer(txToB));
+  const directToBLink = await shareReceipt("B", b, REFERENCE, "TAG-10");
+  await capture(b, "07-neobank-direct-receipt");
+  const directToBBundle = bundleOf(directToBLink);
+  const directToBChecked = await verify("verifier", directToBLink);
+  checkReceipt(directToBChecked, txToB, 10, bTag, "Valid");
   const file = new URL(`../../evidence/receipts-${first.id.slice(0, 12)}.json`, import.meta.url);
   writeFileSync(
     file,
@@ -299,6 +317,7 @@ try {
           { payee: "B (reference client)", receipts: bBundle, verifier: { honest, changedAmount, changedNote } },
           { payee: "C (TroqPay)", receipts: cBundle, verifier: { honest: cChecked } },
           { payee: "C (direct to tag)", receipts: directBundle, verifier: { honest: directChecked } },
+          { payee: "B (direct to tag)", receipts: directToBBundle, verifier: { honest: directToBChecked } },
         ],
       },
       null,

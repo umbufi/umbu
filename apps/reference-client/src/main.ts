@@ -358,7 +358,7 @@ async function renderHome() {
     ...(receivedError ? [`<li class="error" data-testid="received-error">Could not load received payments. Refresh to try again.</li>`] : []),
   ];
   if (!document.body.contains(links)) return;
-  links.innerHTML = rows.length ? rows.join("") : `<li class="muted small">No requests yet.</li>`;
+  links.innerHTML = rows.length ? rows.join("") : `<li class="muted small">No activity yet.</li>`;
   copyButtons(links);
   links.querySelectorAll<HTMLButtonElement>("[data-payment-receipt]").forEach((button) =>
     button.addEventListener("click", async () => {
