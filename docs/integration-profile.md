@@ -410,8 +410,8 @@ a signature for one version never passes in another.
 - **Testnet only.** All assets are test assets. Yield is the lending pool's
   testnet rate, not real yield.
 
-Limits and open items: [threat model](security/threat-model.md),
-[review and scans](security/review-and-scans.md).
+See the [threat model](security/threat-model.md) for current limits and the
+[mainnet plan](security/mainnet-plan.md) for the pilot criteria.
 
 ## Conformance
 

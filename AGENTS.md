@@ -49,4 +49,4 @@ Shell scripts run in Git Bash on Windows too: keep LF line endings.
 ## Claims
 
 Docs and UI copy must not claim an audit, full anonymity, real yield on
-testnet or production readiness. See the Limits section of the README.
+testnet or production readiness. See the README's Testnet and security section.

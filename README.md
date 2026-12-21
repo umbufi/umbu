@@ -39,6 +39,7 @@ See the [deployment guide](docs/reproduce.md) for running your own testnet netwo
 
 - [Contracts, reconciliation, and test evidence](docs/foundation.md)
 - [Trust model](docs/security/threat-model.md), [audit scope](docs/security/audit-scope.md), and [mainnet plan](docs/security/mainnet-plan.md)
+- [Security review](docs/security/review-and-scans.md) and [private vulnerability reporting](SECURITY.md)
 
 The testnet deployment is unaudited. The network operator can read payments using the pool's view key.
 
