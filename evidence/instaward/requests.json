@@ -1,0 +1,145 @@
+{
+  "network": "stellar:testnet",
+  "runs": [
+    {
+      "label": "published-videos",
+      "recordedAt": "2026-12-20T23:51:08.445Z",
+      "payments": [
+        {
+          "source": "https://network-testnet.up.railway.app/v1/requests/c0c148c3b7e655c7c962522d88e67e3cdd85bae6bb7efa721e9dc421e8b16f42",
+          "id": "c0c148c3b7e655c7c962522d88e67e3cdd85bae6bb7efa721e9dc421e8b16f42",
+          "status": "paid",
+          "paidAt": "2026-12-20T23:48:42.908Z",
+          "request": {
+            "request": {
+              "type": "payment-request",
+              "nonce": "937WxyLCqnen2IlsR_KTfw",
+              "payee": {
+                "name": "Northwind Supply Ltd",
+                "account": "GBTX2UJXBZKTMLZVPAY7YPDDQDWLTVS7YSSHUVDNFY6AUHLNOLIGG42O",
+                "country": "DE"
+              },
+              "amount": "250.0000000",
+              "member": "reference-client",
+              "network": "stellar:testnet",
+              "profile": "umbu/1",
+              "currency": "USDC:GATALTGTWIOT6BUDBCZM3Q4OQ4BO2COLOAZ7IYSKPLC2PMSOPPGF5V56",
+              "createdAt": "2026-12-20T23:48:09Z",
+              "expiresAt": "2026-12-27T23:48:09Z",
+              "reference": "INV-2031",
+              "settlement": {
+                "pool": "CDOZ5P345JQYNLSHJSM7FLCSHSPWPIMMQSZGSLOQKYCYSPEFIZZ5SLAQ",
+                "asset": "CCJYJ2W62XUYFDIFDUUBXBV2R3ULSTDAIOHPFVD3OZIO6QKZLJ3WH47B"
+              }
+            },
+            "signature": "WXUV0n2p5RWkcTCwh78dz4tbUZIIWCm8+T+HJ58UC/7Hwbv/8FLUbunm7467nc+zaYzW48STKZkNTHZBRVIaAA=="
+          },
+          "transaction": "9e6b7594f9b255bbc1674e67af6f0448a554907582563d9728bf615b7669f4d4",
+          "ledger": 6357372
+        },
+        {
+          "source": "https://network-testnet.up.railway.app/v1/requests/a13115a81ebc4429f10bca854f4ac5c84f5a7ee29d4483ab84f68ac78b8ed5a2",
+          "id": "a13115a81ebc4429f10bca854f4ac5c84f5a7ee29d4483ab84f68ac78b8ed5a2",
+          "status": "paid",
+          "paidAt": "2026-12-20T23:49:56.282Z",
+          "request": {
+            "request": {
+              "type": "payment-request",
+              "nonce": "E5ydcSPI8AhYYsNMuX9cgw",
+              "payee": {
+                "name": "Lumen Studio",
+                "account": "GCQMR6TFBIDOUELD6SDIWJBVL6DVWMZAOYLPJV233GLOGODQIJGDBOX4",
+                "country": "MX"
+              },
+              "amount": "100.0000000",
+              "member": "troqpay",
+              "network": "stellar:testnet",
+              "profile": "umbu/1",
+              "currency": "USDC:GATALTGTWIOT6BUDBCZM3Q4OQ4BO2COLOAZ7IYSKPLC2PMSOPPGF5V56",
+              "createdAt": "2026-12-20T23:49:10Z",
+              "expiresAt": "2026-12-27T23:49:10Z",
+              "reference": "INV-77",
+              "settlement": {
+                "pool": "CDOZ5P345JQYNLSHJSM7FLCSHSPWPIMMQSZGSLOQKYCYSPEFIZZ5SLAQ",
+                "asset": "CCJYJ2W62XUYFDIFDUUBXBV2R3ULSTDAIOHPFVD3OZIO6QKZLJ3WH47B"
+              }
+            },
+            "signature": "aHuZFsMJbjRzmGeJTU620MFK7/2BFTrO4GrtvFGOuoxOASxfNK+4VYTo1Nx59XaJQwZ351q7/ML5x/n9JoRmCA=="
+          },
+          "transaction": "a8679d6a94deba1c4a3b07e08fbc711afd71a19de18b3f9e1368ff9aecc2e4b9",
+          "ledger": 6357386
+        }
+      ]
+    },
+    {
+      "label": "screenshots",
+      "recordedAt": "2026-12-21T00:35:54.419Z",
+      "payments": [
+        {
+          "source": "https://network-testnet.up.railway.app/v1/requests/b08cb6676b73bb9c291d3ae05c30d3c52205c229900d76889875f05ed582cc24",
+          "id": "b08cb6676b73bb9c291d3ae05c30d3c52205c229900d76889875f05ed582cc24",
+          "status": "paid",
+          "paidAt": "2026-12-21T00:33:07.441Z",
+          "request": {
+            "request": {
+              "type": "payment-request",
+              "nonce": "biGLgkQ0oNSN9lA_fZzYyA",
+              "payee": {
+                "name": "Northwind Supply Ltd",
+                "account": "GDSYU7DQP5HXA2AT46PRVYULG7ODMM3DLIUHKW77HOMUJYL34FRWDNFF",
+                "country": "DE"
+              },
+              "amount": "250.0000000",
+              "member": "reference-client",
+              "network": "stellar:testnet",
+              "profile": "umbu/1",
+              "currency": "USDC:GATALTGTWIOT6BUDBCZM3Q4OQ4BO2COLOAZ7IYSKPLC2PMSOPPGF5V56",
+              "createdAt": "2026-12-21T00:32:39Z",
+              "expiresAt": "2026-12-28T00:32:39Z",
+              "reference": "INV-2031",
+              "settlement": {
+                "pool": "CDOZ5P345JQYNLSHJSM7FLCSHSPWPIMMQSZGSLOQKYCYSPEFIZZ5SLAQ",
+                "asset": "CCJYJ2W62XUYFDIFDUUBXBV2R3ULSTDAIOHPFVD3OZIO6QKZLJ3WH47B"
+              }
+            },
+            "signature": "Cx8QEENuN37rZPA6y1RXpAfTJaSoptF6HoiBAAdpyN8RW5RAzXsQBsLqqQzgiEqjJoCavGVDHPjU9jGM9pCeDg=="
+          },
+          "transaction": "3ba7769cb3ccbf456a15ecd674e7fa7470a69b8f8888efbd3ac98dfbfb0ef8df",
+          "ledger": 6357905
+        },
+        {
+          "source": "https://network-testnet.up.railway.app/v1/requests/540d436cd6dea321f7cc4b31032b2f1d88778dd1c74be96e3ee531ebf1f7f0d6",
+          "id": "540d436cd6dea321f7cc4b31032b2f1d88778dd1c74be96e3ee531ebf1f7f0d6",
+          "status": "paid",
+          "paidAt": "2026-12-21T00:34:31.363Z",
+          "request": {
+            "request": {
+              "type": "payment-request",
+              "nonce": "XH1-nU_fRslVs0MQpOJfYw",
+              "payee": {
+                "name": "Lumen Studio",
+                "account": "GAYIHXAUTGJDSDXEXMNEAG57ULQSOGWRTJKQLEAZWQRPUVBQZZUGW7AC",
+                "country": "MX"
+              },
+              "amount": "100.0000000",
+              "member": "troqpay",
+              "network": "stellar:testnet",
+              "profile": "umbu/1",
+              "currency": "USDC:GATALTGTWIOT6BUDBCZM3Q4OQ4BO2COLOAZ7IYSKPLC2PMSOPPGF5V56",
+              "createdAt": "2026-12-21T00:33:42Z",
+              "expiresAt": "2026-12-28T00:33:42Z",
+              "reference": "INV-77",
+              "settlement": {
+                "pool": "CDOZ5P345JQYNLSHJSM7FLCSHSPWPIMMQSZGSLOQKYCYSPEFIZZ5SLAQ",
+                "asset": "CCJYJ2W62XUYFDIFDUUBXBV2R3ULSTDAIOHPFVD3OZIO6QKZLJ3WH47B"
+              }
+            },
+            "signature": "sql0lpv6i3YH5kHByKfdfAse2XjaNWg+1OJTZV87/retCYzwP+bPlbikbjLkIotswES+VZmYnQ4TiiBhT43/AQ=="
+          },
+          "transaction": "e6f8da3dbd15c371df8198593bf11077b6853fe560e572bf82281d9e826a89cc",
+          "ledger": 6357921
+        }
+      ]
+    }
+  ]
+}
