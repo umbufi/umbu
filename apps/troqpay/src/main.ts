@@ -7,7 +7,7 @@
 // from any member app can also be pasted under Pay.
 import { Keypair } from "@stellar/stellar-sdk";
 import { Buffer } from "buffer";
-import { keypairWallet, parseTag, Umbu, UmbuError, type ReceiptBundle, readReceiptLink, type SentRequest } from "@umbufi/sdk";
+import { keypairWallet, parseTag, readReceiptLink, receiptLink, Umbu, UmbuError, type ReceiptBundle, type SentRequest } from "@umbufi/sdk";
 
 import { requestIdOf } from "./links";
 import "./style.css";
@@ -161,6 +161,12 @@ function copyButtons(root: ParentNode) {
   root.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach((button) =>
     button.addEventListener("click", () => void navigator.clipboard.writeText(button.dataset.copy!).then(() => (button.lastChild!.textContent = "Copied"))),
   );
+}
+
+function showReceiptLink(box: HTMLElement, link: string) {
+  box.innerHTML = `<p class="muted small">Anyone with this link can check this payment.</p>
+    <div class="link" style="margin-top: 6px"><input readonly value="${html(link)}" aria-label="Proof of payment link" data-testid="receipt-link"><button type="button" class="pill small" data-copy="${html(link)}">${icon("copy")}Copy</button></div>`;
+  copyButtons(box);
 }
 
 /** Charges sent to this account's tag, kept fresh while the list is on screen. */
@@ -396,9 +402,15 @@ async function renderHome() {
     button.addEventListener("click", async () => {
       button.disabled = true;
       try {
-        const { receipt } = await pay.receipts.network(button.dataset.paymentReceipt!);
-        button.parentElement!.innerHTML = `<div class="receipt"><p>Paid to ${html(receipt.payeeName)} · ${html(trim(receipt.amount))} USDC</p>
-          <p>Reference ${html(receipt.reference)}</p><p>Transaction ${explorerTx(receipt.transaction, "payment-receipt-tx")}</p></div>`;
+        const network = await pay.receipts.network(button.dataset.paymentReceipt!);
+        const { receipt } = network;
+        const link = receiptLink(`${location.origin}/`, { network });
+        const box = button.parentElement!;
+        box.innerHTML = `<div class="receipt"><p>Paid to ${html(receipt.payeeName)} · ${html(trim(receipt.amount))} USDC</p>
+          <p>Reference ${html(receipt.reference)}</p><p>Transaction ${explorerTx(receipt.transaction, "payment-receipt-tx")}</p>
+          <div><button type="button" class="pill small" data-testid="share-payment-receipt">${icon("shield")}Share proof of payment</button></div></div>`;
+        const share = box.querySelector<HTMLButtonElement>("[data-testid=share-payment-receipt]")!;
+        share.addEventListener("click", () => showReceiptLink(share.parentElement!, link));
       } catch (error) {
         button.disabled = false;
         showError(error);
@@ -411,10 +423,7 @@ async function renderHome() {
       button.lastChild!.textContent = "Preparing the proof…";
       try {
         const { link } = await pay.receipts.share(button.dataset.receipt!, `${location.origin}/`);
-        const box = button.parentElement!;
-        box.innerHTML = `<p class="muted small">Anyone with this link can check this payment.</p>
-          <div class="link" style="margin-top: 6px"><input readonly value="${html(link)}" aria-label="Proof of payment link" data-testid="receipt-link"><button type="button" class="pill small" data-copy="${html(link)}">${icon("copy")}Copy</button></div>`;
-        copyButtons(box);
+        showReceiptLink(button.parentElement!, link);
       } catch (error) {
         button.disabled = false;
         button.lastChild!.textContent = "Share proof of payment";
@@ -866,7 +875,7 @@ async function renderVerify(bundle: ReceiptBundle) {
         <div><dt>Reference</dt><dd>${html(receipt.reference)}</dd></div>
         <div><dt>Date</dt><dd>${html(when(receipt.paidAt))}</dd></div>
         <div><dt>Confirmed by Umbu</dt><dd data-testid="verify-network">Yes</dd></div>
-        <div><dt>Confirmed by the receiver</dt><dd data-testid="verify-selective">${proved ? "Yes" : failed ? "No" : "Not available"}</dd></div>
+        <div><dt>Confirmed by the receiver</dt><dd data-testid="verify-selective">${proved ? "Yes" : failed ? "No" : selective ? "Not available" : "Not included"}</dd></div>
         <div class="tx"><dt>Transaction</dt><dd>${explorerTx(receipt.transaction, "verify-tx")}</dd></div>
       </dl>
       <details><summary>Verification details</summary><p>Request ${html(receipt.request)}</p></details>`;

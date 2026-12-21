@@ -3,8 +3,8 @@
 //      home's first task offers: the money waits private before any payment.
 //   2. B, on the reference client, shares an expiring request for 250 USDC.
 //   3. A opens the link in TroqPay and pays from its private balance.
-//   4. B shares a receipt of A's payment; a browser with no account checks it,
-//      and a copy with one field changed fails.
+//   4. A and B share receipts for the same payment. A browser with no account
+//      checks both links, and a copy with one field changed fails.
 //   5. C, on TroqPay, asks for 100 USDC using B's tag; B pays from what it
 //      received. C shares its proof of payment the same way.
 //   6. B pays C's tag directly, then A pays B's tag directly.
@@ -161,6 +161,14 @@ async function shareReceipt(who: string, page: Page, home: string, reference: st
   return link;
 }
 
+/** Opens a sent payment's receipt and returns its shareable link. */
+async function sharePayerReceipt(page: Page, id: string, hash: string) {
+  await page.locator(`[data-payment-receipt="${id}"]`).click({ timeout: 120_000 });
+  const receipt = page.locator("li").filter({ has: page.locator(`[data-testid=payment-receipt-tx][href="${explorer(hash)}"]`) });
+  await receipt.getByTestId("share-payment-receipt").click();
+  return receipt.getByTestId("receipt-link").inputValue();
+}
+
 const bundleOf = (link: string) => JSON.parse(Buffer.from(link.split("#/verify/")[1], "base64url").toString("utf8"));
 const linkWith = (link: string, bundle: unknown) => `${link.split("#/verify/")[0]}#/verify/${Buffer.from(JSON.stringify(bundle)).toString("base64url")}`;
 
@@ -185,10 +193,10 @@ async function verify(who: string, link: string) {
   return seen;
 }
 
-function checkReceipt(seen: Awaited<ReturnType<typeof verify>>, hash: string, amount: number, payee: string, verdict: string) {
+function checkReceipt(seen: Awaited<ReturnType<typeof verify>>, hash: string, amount: number, payee: string, verdict: string, withReceiverProof = true) {
   assert.equal(seen.result, verdict);
   assert.equal(seen.network, verdict === "Valid" ? "Valid" : "Yes");
-  assert.equal(seen.selective, seen.network);
+  assert.equal(seen.selective, withReceiverProof ? seen.network : "Not included");
   assert.equal(Number(seen.amount?.replace(/ USDC$/, "").replaceAll(",", "")), amount);
   assert.equal(seen.payee, payee);
   assert.equal(seen.transaction, hash);
@@ -229,10 +237,12 @@ try {
   const txA = await payFromUmbu("A", a);
   await confirmed(first.id);
   log("auditor", `request ${first.id.slice(0, 12)} paid`);
-  // The payer can recover the verified network receipt from its own activity.
+  // The payer shares the network receipt from its own activity.
   await a.getByTestId("done").click();
-  await a.locator(`[data-payment-receipt="${first.id}"]`).click({ timeout: 120_000 });
-  assert.equal(await a.getByTestId("payment-receipt-tx").getAttribute("href"), explorer(txA));
+  const aLink = await sharePayerReceipt(a, first.id, txA);
+  const aBundle = bundleOf(aLink);
+  const aChecked = await verify("A-payer", aLink);
+  checkReceipt(aChecked, txA, 250, "Northwind Supply Ltd", "Payment confirmed", false);
   await a.locator("[data-testid=balance]:not([aria-busy])").waitFor({ timeout: 300_000 });
   await capture(a, "04-troqpay-payment-receipt");
 
@@ -240,6 +250,7 @@ try {
   const bLink = await shareReceipt("B", b, REFERENCE, "INV-2031");
   await capture(b, "05-neobank-receipt");
   const bBundle = bundleOf(bLink);
+  assert.deepEqual(aBundle, { network: bBundle.network });
   const honest = await verify("verifier", bLink);
   checkReceipt(honest, txA, 250, "Northwind Supply Ltd", "Valid");
   const changedAmount = await verify("verifier", linkWith(bLink, { ...bBundle, network: { ...bBundle.network, receipt: { ...bBundle.network.receipt, amount: "2500.0000000" } } }));
@@ -273,6 +284,10 @@ try {
   checkReceipt(cChecked, txB, 100, "Lumen Studio", "Payment confirmed");
 
   await b.getByTestId("done").click();
+  const bPayerLink = await sharePayerReceipt(b, second.id, txB);
+  const bPayerChecked = await verify("B-payer", bPayerLink);
+  checkReceipt(bPayerChecked, txB, 100, "Lumen Studio", "Valid", false);
+  assert.deepEqual(bundleOf(bPayerLink), { network: cBundle.network });
   await b.getByTestId("pay-action").click();
   await b.getByTestId("pay-to").fill(cTag);
   await b.getByTestId("pay-tag-amount").fill("25");

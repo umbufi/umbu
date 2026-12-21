@@ -7,7 +7,7 @@
 // account on the other.
 import { Keypair } from "@stellar/stellar-sdk";
 import { Buffer } from "buffer";
-import { keypairWallet, parseTag, Umbu, UmbuError, type ReceiptBundle, readReceiptLink, type SentRequest } from "@umbufi/sdk";
+import { keypairWallet, parseTag, readReceiptLink, receiptLink, Umbu, UmbuError, type ReceiptBundle, type SentRequest } from "@umbufi/sdk";
 
 import { requestIdOf } from "./links";
 import "./style.css";
@@ -124,6 +124,11 @@ function copyButtons(root: ParentNode) {
   root.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach((button) =>
     button.addEventListener("click", () => void navigator.clipboard.writeText(button.dataset.copy!).then(() => (button.textContent = "Copied"))),
   );
+}
+
+function showReceiptLink(box: HTMLElement, link: string) {
+  box.innerHTML = `<div class="link"><input readonly value="${html(link)}" aria-label="Receipt link" data-testid="receipt-link"><button type="button" class="small" data-copy="${html(link)}">Copy</button><a class="button small secondary" href="${html(link)}" target="_blank" rel="noopener">Open</a></div>`;
+  copyButtons(box);
 }
 
 /** Requests sent to this account's tag, kept fresh while the list is on screen. */
@@ -364,9 +369,15 @@ async function renderHome() {
     button.addEventListener("click", async () => {
       button.disabled = true;
       try {
-        const { receipt } = await pay.receipts.network(button.dataset.paymentReceipt!);
-        button.parentElement!.innerHTML = `<div><p>Paid to ${html(receipt.payeeName)} · ${html(short(receipt.amount))} USDC</p>
-          <p>Reference ${html(receipt.reference)}</p><p>Transaction ${explorerTx(receipt.transaction, "payment-receipt-tx")}</p></div>`;
+        const network = await pay.receipts.network(button.dataset.paymentReceipt!);
+        const { receipt } = network;
+        const link = receiptLink(`${location.origin}/`, { network });
+        const box = button.parentElement!;
+        box.innerHTML = `<div><p>Paid to ${html(receipt.payeeName)} · ${html(short(receipt.amount))} USDC</p>
+          <p>Reference ${html(receipt.reference)}</p><p>Transaction ${explorerTx(receipt.transaction, "payment-receipt-tx")}</p>
+          <div><button type="button" class="small secondary" data-testid="share-payment-receipt">Share receipt</button></div></div>`;
+        const share = box.querySelector<HTMLButtonElement>("[data-testid=share-payment-receipt]")!;
+        share.addEventListener("click", () => showReceiptLink(share.parentElement!, link));
       } catch (error) {
         button.disabled = false;
         showError(error);
@@ -379,9 +390,7 @@ async function renderHome() {
       button.textContent = "Preparing the receipt…";
       try {
         const { link } = await pay.receipts.share(button.dataset.receipt!, `${location.origin}/`);
-        const box = button.parentElement!;
-        box.innerHTML = `<div class="link"><input readonly value="${html(link)}" aria-label="Receipt link" data-testid="receipt-link"><button type="button" class="small" data-copy="${html(link)}">Copy</button><a class="button small secondary" href="${html(link)}" target="_blank" rel="noopener">Open</a></div>`;
-        copyButtons(box);
+        showReceiptLink(button.parentElement!, link);
       } catch (error) {
         button.disabled = false;
         button.textContent = "Share receipt";
